@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Локальный планировщик ТКП, выручки и денежных поступлений" />
+    <title>Планировщик ТКП</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23147d89'/%3E%3Cpath d='M17 43V31h7v12h-7Zm12 0V22h7v21h-7Zm12 0V14h7v29h-7Z' fill='white'/%3E%3C/svg%3E"
+    />
+    <script>
+      (() => {
+        const savedTheme = localStorage.getItem("tkp-planner:theme");
+        const systemTheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = savedTheme || systemTheme;
+      })();
+    </script>
+    <link rel="stylesheet" href="./styles.css?v=8.0" />
+  </head>
+  <body>
+    <div class="app-shell" id="app-shell">
+      <aside class="sidebar" id="sidebar" aria-label="Основная навигация">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <span></span>
+            <span></span>
+            <span></span>
+          </div>
+          <div class="brand-copy">
+            <strong>Планировщик ТКП</strong>
+            <span>Локальная версия</span>
+          </div>
+          <button
+            class="icon-button sidebar-toggle"
+            id="sidebar-toggle"
+            type="button"
+            aria-label="Свернуть боковую панель"
+            aria-expanded="true"
+          >
+            <i data-lucide="panel-left-close" aria-hidden="true"></i>
+            <span class="fallback-icon" aria-hidden="true">‹</span>
+          </button>
+        </div>
+
+        <nav class="nav-list" id="primary-navigation">
+          <button class="nav-item is-active" type="button" data-route="overview">
+            <i data-lucide="layout-dashboard" aria-hidden="true"></i>
+            <span class="fallback-icon" aria-hidden="true">▦</span>
+            <span class="nav-label">Обзор</span>
+          </button>
+          <button class="nav-item" type="button" data-route="projects">
+            <i data-lucide="briefcase-business" aria-hidden="true"></i>
+            <span class="fallback-icon" aria-hidden="true">□</span>
+            <span class="nav-label">Проекты</span>
+          </button>
+          <button class="nav-item" type="button" data-route="timeline">
+            <i data-lucide="calendar-range" aria-hidden="true"></i>
+            <span class="fallback-icon" aria-hidden="true">⌗</span>
+            <span class="nav-label">Временная шкала</span>
+          </button>
+          <button class="nav-item" type="button" data-route="finance">
+            <i data-lucide="chart-no-axes-combined" aria-hidden="true"></i>
+            <span class="fallback-icon" aria-hidden="true">⌁</span>
+            <span class="nav-label">Финансовая сводка</span>
+          </button>
+
+          <div class="nav-separator" role="separator"></div>
+
+          <button class="nav-item" type="button" data-route="directories">
+            <i data-lucide="contact-round" aria-hidden="true"></i>
+            <span class="fallback-icon" aria-hidden="true">◇</span>
+            <span class="nav-label">Справочники</span>
+          </button>
+          <button class="nav-item" type="button" data-route="data-exchange">
+            <i data-lucide="arrow-left-right" aria-hidden="true"></i>
+            <span class="fallback-icon" aria-hidden="true">⇄</span>
+            <span class="nav-label">Импорт и экспорт</span>
+          </button>
+          <button class="nav-item" type="button" data-route="settings">
+            <i data-lucide="settings-2" aria-hidden="true"></i>
+            <span class="fallback-icon" aria-hidden="true">⚙</span>
+            <span class="nav-label">Настройки</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="storage-status" id="storage-status" data-status="loading" role="status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="storage-copy">
+              <strong>Локальная база</strong>
+              <small id="storage-status-text">Подключение…</small>
+            </span>
+          </div>
+        </div>
+      </aside>
+
+      <div class="workspace">
+        <header class="topbar">
+          <div class="topbar-context">
+            <p class="eyebrow">Рабочее пространство</p>
+            <h1 id="page-title">Обзор</h1>
+          </div>
+
+          <div class="topbar-actions">
+            <label class="global-search" aria-label="Глобальный поиск">
+              <i data-lucide="search" aria-hidden="true"></i>
+              <span class="fallback-icon" aria-hidden="true">⌕</span>
+              <input id="global-project-search" type="search" placeholder="Номер, заказчик, ИНН, описание…" autocomplete="off" />
+            </label>
+
+            <button class="icon-button notification-button" type="button" aria-label="Уведомления" disabled>
+              <i data-lucide="bell" aria-hidden="true"></i>
+              <span class="fallback-icon" aria-hidden="true">○</span>
+              <span class="notification-badge" hidden>0</span>
+            </button>
+
+            <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">
+              <i data-theme-icon data-lucide="moon" aria-hidden="true"></i>
+              <span class="fallback-icon" aria-hidden="true">◐</span>
+              <span id="theme-toggle-label">Тёмная тема</span>
+            </button>
+
+            <button class="primary-button" id="new-project-button" type="button" disabled>
+              <i data-lucide="plus" aria-hidden="true"></i>
+              <span class="fallback-icon" aria-hidden="true">+</span>
+              Новый проект
+            </button>
+          </div>
+        </header>
+
+        <main class="main-content" id="main-content" tabindex="-1">
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow" id="page-kicker">Текущий год</p>
+              <h2 id="page-heading">Портфель проектов</h2>
+              <p id="page-description">Ключевые показатели и ближайшие события появятся после добавления проектов.</p>
+            </div>
+            <div class="stage-pill">
+              <span>Этап 8 из 8</span>
+              <strong>Финальная приёмка</strong>
+            </div>
+          </div>
+
+          <div id="page-content" aria-live="polite"></div>
+        </main>
+      </div>
+    </div>
+
+    <div class="loading-screen" id="loading-screen" role="status" aria-live="polite">
+      <div class="loading-card">
+        <div class="loading-mark" aria-hidden="true"><span></span></div>
+        <strong>Подготавливаем рабочее пространство</strong>
+        <p>Проверяем локальную базу и настройки интерфейса…</p>
+      </div>
+    </div>
+
+    <section class="blocking-error" id="blocking-error" hidden aria-labelledby="blocking-error-title">
+      <div class="blocking-error-card">
+        <div class="error-icon" aria-hidden="true">!</div>
+        <p class="eyebrow">Не удалось запустить приложение</p>
+        <h2 id="blocking-error-title">Локальная база недоступна</h2>
+        <p id="blocking-error-message">
+          Проверьте подключение к интернету и обновите страницу. Бизнес-данные не были изменены.
+        </p>
+        <button class="primary-button" id="reload-app-button" type="button">Обновить страницу</button>
+      </div>
+    </section>
+
+    <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+    <noscript>
+      <div class="noscript-message">Для работы планировщика необходимо включить JavaScript.</div>
+    </noscript>
+
+    <script type="module" src="./app.js?v=8.0"></script>
+  </body>
+</html>
