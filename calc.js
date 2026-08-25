@@ -1,7 +1,4 @@
 export const APP_NAME = "Планировщик ТКП";
-export const APP_STAGE = 8;
-export const APP_STAGE_COUNT = 8;
-
 export const PROJECT_STATUSES = Object.freeze([
   "Новая заявка",
   "Подготовка ТКП",
@@ -21,7 +18,7 @@ export const TAX_REGIONS = Object.freeze([
   { value: "RUSSIA", label: "Россия", hint: "НДС 22%" },
   { value: "EAEU", label: "ЕАЭС", hint: "НДС 0%" },
 ]);
-export const CURRENCIES = Object.freeze(["RUB", "USD", "EUR"]);
+export const CURRENCIES = Object.freeze(["RUB", "USD", "EUR", "CNY"]);
 export const PAYMENT_MODES = Object.freeze(["PERCENT", "AMOUNT"]);
 export const MAX_PAYMENTS = 12;
 export const PERCENT_SCALE = 10000;

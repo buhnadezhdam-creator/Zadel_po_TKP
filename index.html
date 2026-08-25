@@ -17,7 +17,7 @@
         document.documentElement.dataset.theme = savedTheme || systemTheme;
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=8.0" />
+    <link rel="stylesheet" href="./styles.css?v=9.6" />
   </head>
   <body>
     <div class="app-shell" id="app-shell">
@@ -64,6 +64,11 @@
             <i data-lucide="chart-no-axes-combined" aria-hidden="true"></i>
             <span class="fallback-icon" aria-hidden="true">⌁</span>
             <span class="nav-label">Финансовая сводка</span>
+          </button>
+          <button class="nav-item" type="button" data-route="deal-calculator">
+            <i data-lucide="calculator" aria-hidden="true"></i>
+            <span class="fallback-icon" aria-hidden="true">%</span>
+            <span class="nav-label">Калькулятор сделки</span>
           </button>
 
           <div class="nav-separator" role="separator"></div>
@@ -137,10 +142,6 @@
               <h2 id="page-heading">Портфель проектов</h2>
               <p id="page-description">Ключевые показатели и ближайшие события появятся после добавления проектов.</p>
             </div>
-            <div class="stage-pill">
-              <span>Этап 8 из 8</span>
-              <strong>Финальная приёмка</strong>
-            </div>
           </div>
 
           <div id="page-content" aria-live="polite"></div>
@@ -174,6 +175,6 @@
       <div class="noscript-message">Для работы планировщика необходимо включить JavaScript.</div>
     </noscript>
 
-    <script type="module" src="./app.js?v=8.0"></script>
+    <script type="module" src="./app.js?v=9.6"></script>
   </body>
 </html>

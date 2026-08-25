@@ -3,7 +3,7 @@ import {
   calculateGrossMinor, convertToRubMinor, normalizeName, normalizePayment,
   normalizeTaxId, parseFixed, paymentScheduleSummary,
   validateEmail,
-} from "./calc.js";
+} from "./calc.js?v=9.6";
 
 export const VENDOR_URLS = Object.freeze({
   chart: "https://cdn.jsdelivr.net/npm/chart.js@4.5.1/auto/+esm",
@@ -39,7 +39,7 @@ export function parseCsvText(text, forcedDelimiter = "") {
   const headers = (rows.shift() ?? []).map((value, index) => value.trim() || `Колонка ${index + 1}`); return { delimiter, headers, rows: rows.map((values, index) => ({ rowNumber: index + 2, values: Object.fromEntries(headers.map((header, column) => [header, values[column] ?? ""])) })) };
 }
 export function parseCsvDate(value) { const raw = String(value ?? "").trim(); if (!raw) return ""; const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/); const local = raw.match(/^(\d{2})\.(\d{2})\.(\d{4})$/); const parts = iso ? [iso[1], iso[2], iso[3]] : local ? [local[3], local[2], local[1]] : null; if (!parts) return null; const date = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))); return date.getUTCFullYear() === Number(parts[0]) && date.getUTCMonth() + 1 === Number(parts[1]) && date.getUTCDate() === Number(parts[2]) ? parts.join("-") : null; }
-export function parseCsvNumber(value, decimals = 2) { let raw = String(value ?? "").trim(); if (!raw) return null; raw = raw.replace(/[₽$€%]|RUB|USD|EUR/gi, "").replace(/[\s\u00a0]/g, ""); const comma = raw.lastIndexOf(","); const dot = raw.lastIndexOf("."); const decimalIndex = Math.max(comma, dot); if (decimalIndex >= 0) raw = raw.slice(0, decimalIndex).replace(/[.,]/g, "") + "." + raw.slice(decimalIndex + 1).replace(/[.,]/g, ""); return parseFixed(raw, decimals); }
+export function parseCsvNumber(value, decimals = 2) { let raw = String(value ?? "").trim(); if (!raw) return null; raw = raw.replace(/[₽$€¥￥%]|RUB|USD|EUR|CNY/gi, "").replace(/[\s\u00a0]/g, ""); const comma = raw.lastIndexOf(","); const dot = raw.lastIndexOf("."); const decimalIndex = Math.max(comma, dot); if (decimalIndex >= 0) raw = raw.slice(0, decimalIndex).replace(/[.,]/g, "") + "." + raw.slice(decimalIndex + 1).replace(/[.,]/g, ""); return parseFixed(raw, decimals); }
 const normalizeTkp = (value) => String(value ?? "").trim().toLocaleUpperCase("ru-RU").replace(/\s+/g, "");
 function mappedRow(record, mapping) { const result = {}; for (const [header, value] of Object.entries(record.values)) { const key = mapping[header]; if (key) result[key] = value; } return { ...record, mapped: result }; }
 function comparable(key, value) { if (DATE_FIELDS.has(key)) return parseCsvDate(value); if (NUMBER_FIELDS.has(key)) return parseCsvNumber(value); if (key === "tkpNumber") return normalizeTkp(value); if (["customerName", "managerName", "organizationName"].includes(key)) return normalizeName(value); if (key === "customerTaxId") return normalizeTaxId(value); return String(value ?? "").trim().toLocaleLowerCase("ru-RU"); }
@@ -56,7 +56,7 @@ function parseProject(first, existing, errors) {
   if (String(raw.taxRegion ?? "").trim()) { project.taxRegion = taxRegionValue(raw.taxRegion); if (!project.taxRegion) errors.push({ row: first.rowNumber, field: "Россия / ЕАЭС", message: "Допустимы Россия или ЕАЭС" }); }
   if (String(raw.status ?? "").trim()) { project.status = enumValue(raw.status, PROJECT_STATUSES); if (!project.status) errors.push({ row: first.rowNumber, field: "Статус", message: "Неизвестный статус" }); }
   if (String(raw.salesDirection ?? "").trim()) { project.salesDirection = enumValue(raw.salesDirection, SALES_DIRECTIONS); if (!project.salesDirection) errors.push({ row: first.rowNumber, field: "Направление продаж", message: "Неизвестное направление" }); }
-  if (String(raw.currency ?? "").trim()) { project.currency = currencyValue(raw.currency); if (!project.currency) errors.push({ row: first.rowNumber, field: "Валюта", message: "Допустимы RUB, USD или EUR" }); }
+  if (String(raw.currency ?? "").trim()) { project.currency = currencyValue(raw.currency); if (!project.currency) errors.push({ row: first.rowNumber, field: "Валюта", message: "Допустимы RUB, USD, EUR или CNY" }); }
   for (const key of DATE_FIELDS) if (key !== "paymentDate" && String(raw[key] ?? "").trim()) { const value = parseCsvDate(raw[key]); if (!value) errors.push({ row: first.rowNumber, field: FIELD_MAP.get(key)[1], message: "Дата должна быть ДД.ММ.ГГГГ или YYYY-MM-DD" }); else project[key] = value; }
   const probability = parseCsvNumber(raw.probability, 0); if (String(raw.probability ?? "").trim()) { if (!PROBABILITIES.includes(probability)) errors.push({ row: first.rowNumber, field: "Вероятность", message: "Допустимы 10, 30, 50, 70, 90 или 100" }); else project.probability = probability; }
   const revision = parseCsvNumber(raw.revisionNumber, 0); if (String(raw.revisionNumber ?? "").trim()) { if (!revision || revision < 1) errors.push({ row: first.rowNumber, field: "Номер редакции ТКП", message: "Введите целое число от 1" }); else project.revisionNumber = revision; }

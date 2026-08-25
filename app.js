@@ -37,20 +37,21 @@ import {
   setProjectArchived,
   updateProjectEventDate,
   vendorInfo as databaseVendorInfo,
-} from "./db.js";
-import { probeOptionalVendors, VENDOR_URLS } from "./import-export.js";
+} from "./db.js?v=9.6";
+import { probeOptionalVendors, VENDOR_URLS } from "./import-export.js?v=9.6";
+import { runCalculatorDiagnostics } from "./calculator.js?v=9.6";
 import {
   getTheme,
   hideLoadingScreen,
   initializeShell,
   loadBackupTextForDiagnostics,
   loadCsvTextForDiagnostics,
-  setStageReady,
+  setAppReady,
   setStorageStatus,
   showBlockingError,
   showToast,
   uiVendorInfo,
-} from "./ui.js";
+} from "./ui.js?v=9.6";
 
 async function runStage8Diagnostics() {
   const startedAt = performance.now(); const summaryBefore = await getDatabaseSummary(); const suites = {};
@@ -117,7 +118,7 @@ async function boot() {
     await initializeShell(controller, { applicationState, forceOnboarding: reviewMode === "stage7", forceBackupReminder: reviewMode === "stage7" });
     const summary = await getDatabaseSummary();
     setStorageStatus("ready", "Готова к работе");
-    setStageReady();
+    setAppReady();
     hideLoadingScreen();
 
     window.__TKP_DEV__ = Object.freeze({
@@ -130,6 +131,7 @@ async function boot() {
       runStage6Diagnostics,
       runStage7Diagnostics,
       runStage8Diagnostics,
+      runCalculatorDiagnostics,
       seedStage4UiDiagnostics,
       clearStage4UiDiagnostics,
       probeOptionalVendors,

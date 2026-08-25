@@ -14,13 +14,13 @@ import {
   validateBaseProject,
   validateEmail,
   validateFinancialProject,
-} from "./calc.js";
-import { getTimelineEvents } from "./timeline.js";
+} from "./calc.js?v=9.6";
+import { getTimelineEvents } from "./timeline.js?v=9.6";
 import {
   BACKUP_SECTIONS, CSV_FIELDS, analyzeCsvImport, autoMapCsvHeaders,
   backupFilename, buildBackupPayload, parseBackupJson, parseCsvDate, parseCsvNumber, parseCsvText,
   projectsToCsv, validateBackupPayload,
-} from "./import-export.js";
+} from "./import-export.js?v=9.6";
 
 const DEXIE_URL = "https://unpkg.com/dexie@4.4.4/dist/modern/dexie.min.mjs";
 export const DB_NAME = "tkp_planner";
@@ -576,7 +576,7 @@ export async function runStage4Diagnostics() {
 
   const projects = Array.from({ length: 1000 }, (_, index) => {
     const status = PROJECT_STATUSES[index % PROJECT_STATUSES.length]; const isDraft = index % 29 === 0; const isArchived = index % 31 === 0;
-    const project = { ...baseProject, id: `project-${index}`, tkpNumber: `ТКП-2040-${String(index + 1).padStart(4, "0")}`, status, isDraft, isArchived, managerId: `manager-${index % 7}`, customerId: `customer-${index % 19}`, organizationId: `organization-${index % 4}`, probability: PROBABILITIES[index % PROBABILITIES.length], currency: ["RUB", "USD", "EUR"][index % 3], salesDirection: SALES_DIRECTIONS[index % SALES_DIRECTIONS.length], plannedContractDate: `2040-${String(index % 12 + 1).padStart(2, "0")}-15`, updatedAt: new Date(Date.UTC(2040, 0, 1, 0, 0, index)).toISOString() };
+    const project = { ...baseProject, id: `project-${index}`, tkpNumber: `ТКП-2040-${String(index + 1).padStart(4, "0")}`, status, isDraft, isArchived, managerId: `manager-${index % 7}`, customerId: `customer-${index % 19}`, organizationId: `organization-${index % 4}`, probability: PROBABILITIES[index % PROBABILITIES.length], currency: ["RUB", "USD", "EUR", "CNY"][index % 4], salesDirection: SALES_DIRECTIONS[index % SALES_DIRECTIONS.length], plannedContractDate: `2040-${String(index % 12 + 1).padStart(2, "0")}-15`, updatedAt: new Date(Date.UTC(2040, 0, 1, 0, 0, index)).toISOString() };
     project.searchText = `${project.tkpNumber} Заказчик ${index} ИНН${index} ${project.description} ${project.organizationName} ${project.managerName}`; return project;
   });
   const scenarios = [
@@ -653,7 +653,7 @@ export async function runStage6Diagnostics() {
   const base = ["ТКП-2042-901", "Россия", "Импорт Менеджер", "ООО Импорт", "6600000000", "Анна", "+7 900 000-00-00", "import@example.test", "Переговоры", "Импорт проекта", "Инжиниринг", "ООО Импорт Организация", "50", "1", "01.08.2042", "2042-08-02", "", "15.09.2042", "15.10.2042", "15.11.2042", "RUB", "1", "100000", "20", "1", "Аванс", "", "20.09.2042", "PERCENT", "50", "61000"];
   const quote = (value, delimiter) => { const text = String(value ?? ""); return text.includes(delimiter) ? `"${text.replace(/"/g, '""')}"` : text; };
   for (const delimiter of [";", ",", "\t"]) { const csv = `\uFEFF${headers.map((value) => quote(value, delimiter)).join(delimiter)}\r\n${base.map((value) => quote(value, delimiter)).join(delimiter)}`; const parsed = parseCsvText(csv); if (parsed.delimiter !== delimiter || parsed.rows.length !== 1) throw new Error(`Не определён разделитель ${JSON.stringify(delimiter)}`); }
-  if (parseCsvDate("31.12.2042") !== "2042-12-31" || parseCsvDate("2042-01-05") !== "2042-01-05" || parseCsvNumber("1 234,56 ₽") !== 123456 || parseCsvNumber("1,234.56 USD") !== 123456) throw new Error("Неверный разбор дат или чисел"); checks.push("csv:delimiters-utf8-dates-numbers");
+  if (parseCsvDate("31.12.2042") !== "2042-12-31" || parseCsvDate("2042-01-05") !== "2042-01-05" || parseCsvNumber("1 234,56 ₽") !== 123456 || parseCsvNumber("1,234.56 USD") !== 123456 || parseCsvNumber("1 234,56 CNY") !== 123456) throw new Error("Неверный разбор дат или чисел"); checks.push("csv:delimiters-utf8-dates-numbers");
 
   const second = [...base]; second[24] = "2"; second[25] = "Финал"; second[27] = "20.11.2042"; second[29] = "50"; const csv = `\uFEFF${headers.join(";")}\r\n${base.join(";")}\r\n${second.join(";")}`; const parsed = parseCsvText(csv); const mapping = autoMapCsvHeaders(parsed.headers); const analysis = analyzeCsvImport(parsed, mapping, []);
   if (analysis.counts.importable !== 1 || analysis.groups[0].project.payments.length !== 2 || analysis.groups[0].project.payments.reduce((sum, payment) => sum + payment.amountMinor, 0) !== 12200000) throw new Error("Не собран график из двух платежей"); checks.push("csv:group-first-row-multiple-payments");

@@ -1,6 +1,4 @@
 import {
-  APP_STAGE,
-  APP_STAGE_COUNT,
   CURRENCIES,
   MAX_PAYMENTS,
   PRESET_VIEWS,
@@ -30,13 +28,22 @@ import {
   projectStatusTone,
   switchPaymentMode,
   validateFinancialProject,
-} from "./calc.js";
-import { TIMELINE_EVENT_TYPES, buildTimelineData, timelineMarkup } from "./timeline.js";
+} from "./calc.js?v=9.6";
+import { TIMELINE_EVENT_TYPES, buildTimelineData, timelineMarkup } from "./timeline.js?v=9.6";
 import {
   CSV_FIELDS, analyzeCsvImport, autoMapCsvHeaders, buildPrintReport, csvTemplate,
   downloadJsonBackup, downloadText, exportXlsxWorkbook, financialSummaryToCsv, loadChartLibrary,
   parseBackupJson, parseCsvText, projectsToCsv,
-} from "./import-export.js";
+} from "./import-export.js?v=9.6";
+import {
+  CALCULATOR_CURRENCIES,
+  CALCULATOR_VAT_RATES,
+  calculateDeal,
+  fetchCbrRate,
+  formatAmountInput,
+  netToGrossMinor,
+  parseAmountInput,
+} from "./calculator.js?v=9.6";
 
 const ICONS_URL = "https://unpkg.com/lucide@1.27.0/dist/umd/lucide.min.js";
 const THEME_KEY = "tkp-planner:theme";
@@ -50,6 +57,7 @@ const ROUTES = Object.freeze({
   projects: { title: "Проекты", kicker: "Рабочий реестр", heading: "Все проекты", description: "Черновики, текущие проекты и архив." },
   timeline: { title: "Временная шкала", kicker: "Плановые события", heading: "Месячная временная шкала", description: "Проекты по ключевым плановым датам." },
   finance: { title: "Финансовая сводка", kicker: "План по месяцам", heading: "Договоры, выручка и денежный поток", description: "Помесячные финансовые показатели.", icon: "chart-no-axes-combined", emptyTitle: "Финансовая сводка появится на следующем этапе", emptyText: "Реестр уже готов; помесячные прогнозы будут добавлены на этапе 5." },
+  "deal-calculator": { title: "Калькулятор сделки", kicker: "Скидка и премия", heading: "Модель экономики сделки", description: "Проверьте маржу, минимальную цену и влияние скидки на премию." },
   directories: { title: "Справочники", kicker: "Основные данные", heading: "Заказчики, руководители и организации", description: "Единые значения для всех проектов." },
   "data-exchange": { title: "Импорт и экспорт", kicker: "Обмен данными", heading: "Импорт, экспорт и печать", description: "Перенос данных и формирование файлов." },
   settings: { title: "Настройки", kicker: "Локальная версия", heading: "Настройки и резервная копия", description: "Параметры локального приложения." },
@@ -189,6 +197,192 @@ function financeMonthTable(forecast) {
 async function financialSummaryMarkup() {
   const context = await loadProjectContext(); const active = context.projects.filter(isActiveProject); const forecast = buildFinancialForecast(context.projects, currentPeriod());
   return `${periodMarkup()}${financialCardsMarkup(active.length, forecast)}<section class="finance-layout"><article class="panel finance-chart-panel"><header class="panel-header"><div><h3>Динамика по месяцам</h3><span>Все суммы в рублях</span></div></header><div class="finance-chart-wrap"><canvas id="finance-chart" aria-label="Помесячная финансовая сводка"></canvas><div id="finance-chart-fallback" hidden>${financeMonthTable(forecast)}</div></div></article><article class="panel finance-month-panel"><header class="panel-header"><div><h3>Помесячная сводка</h3><span>Нажмите сумму для расшифровки</span></div></header>${financeMonthTable(forecast)}</article></section>`;
+}
+
+function calculatorDefaults(project = null) {
+  const currency = CALCULATOR_CURRENCIES.includes(project?.currency) ? project.currency : "RUB";
+  const salesVatBasisPoints = project?.taxRegion === "EAEU" ? 0 : 2200;
+  const financials = project ? calculateProjectFinancials(project) : null;
+  const baseGrossMinor = financials?.contractAmountGrossMinor ?? 0;
+  const impliedCostNetMinor = project?.marginBasisPoints !== null && project?.marginBasisPoints !== undefined
+    ? Math.max(0, (financials?.contractAmountNetMinor ?? 0) - (financials?.plannedProfitMinor ?? 0))
+    : 0;
+  return {
+    currency,
+    exchangeRateTenThousandths: currency === "RUB" ? 10000 : (Number(project?.exchangeRateHundredths) || 0) * 100,
+    rateDate: localIsoDate(),
+    baseGrossMinor,
+    costGrossMinor: netToGrossMinor(impliedCostNetMinor, salesVatBasisPoints),
+    deliveryGrossMinor: 0,
+    installationGrossMinor: 0,
+    foreignTradeBasisPoints: 0,
+    salesVatBasisPoints,
+    costVatBasisPoints: salesVatBasisPoints,
+    minMarginBasisPoints: 2600,
+    discountBasisPoints: 0,
+    projectLabel: project?.tkpNumber || project?.description || "",
+    hasImpliedCost: impliedCostNetMinor > 0,
+  };
+}
+
+function calculatorAmountValue(minor) {
+  return minor ? formatAmountInput(formatFixed(minor).replace(".", ",")) : "";
+}
+
+function calculatorPercentValue(basisPoints) {
+  return formatFixed(basisPoints).replace(".", ",");
+}
+
+function vatOptions(selected) {
+  return CALCULATOR_VAT_RATES.map((rate) => {
+    const value = rate * 100;
+    return `<option value="${value}" ${value === Number(selected) ? "selected" : ""}>${rate}%</option>`;
+  }).join("");
+}
+
+function currencyDisplayName(currency) {
+  return { RUB: "Российский рубль", USD: "Доллар США", EUR: "Евро", CNY: "Китайский юань" }[currency] ?? currency;
+}
+
+function dealCalculatorMarkup(project = null) {
+  const state = calculatorDefaults(project);
+  const source = state.projectLabel
+    ? `<div class="calculator-source">${icon("briefcase-business")}<div><strong>Данные из ${escapeHtml(state.projectLabel)}</strong><span>Цена, валюта и НДС перенесены из карточки.${state.hasImpliedCost ? " Себестоимость рассчитана из плановой маржи проекта." : " Себестоимость укажите вручную."}</span></div></div>`
+    : "";
+  return `<section class="deal-calculator"><header class="calculator-module-header"><span>${icon("calculator")}</span><div><h2>Калькулятор сделки: Скидка и Премия</h2><p>Все вводимые суммы должны включать НДС.</p></div></header>${source}<form class="calculator-layout" data-deal-calculator-form novalidate>
+    <div class="calculator-input-column"><article class="calculator-card calculator-input-card"><header class="calculator-section-heading"><h3>Ввод данных</h3></header>
+      <div class="calculator-field-grid three-columns"><label class="form-field"><span>Валюта</span><select name="currency">${CALCULATOR_CURRENCIES.map((currency) => `<option ${currency === state.currency ? "selected" : ""}>${currency}</option>`).join("")}</select></label><label class="form-field"><span>Дата курса</span><input name="rateDate" type="date" value="${state.rateDate}"></label><label class="form-field"><span>Курс к RUB</span><div class="input-suffix"><input name="exchangeRate" inputmode="decimal" value="${escapeHtml(formatFixed(state.exchangeRateTenThousandths, 4).replace(".", ","))}" ${state.currency === "RUB" ? "readonly" : ""}><span>RUB</span></div></label></div>
+      <div class="calculator-rate-row"><span data-calculator-rate-status>${state.currency === "RUB" ? "Для рубля курс равен 1,0000" : state.exchangeRateTenThousandths ? "Используется курс из карточки проекта" : "Введите курс вручную или загрузите курс ЦБ"}</span><button class="text-button" data-load-cbr-rate type="button" ${state.currency === "RUB" ? "disabled" : ""}>${icon("refresh-cw")}Получить курс ЦБ</button></div>
+      <div class="calculator-divider"></div><div class="calculator-field-grid two-columns"><label class="form-field"><span>Базовая цена с НДС</span><div class="input-suffix"><input class="amount-input" name="baseGross" inputmode="decimal" value="${calculatorAmountValue(state.baseGrossMinor)}" placeholder="0,00"><span data-calculator-currency>${state.currency}</span></div></label><label class="form-field"><span>НДС выручки</span><select name="salesVat">${vatOptions(state.salesVatBasisPoints)}</select></label><label class="form-field"><span>Себестоимость оборудования с НДС</span><div class="input-suffix"><input class="amount-input" name="costGross" inputmode="decimal" value="${calculatorAmountValue(state.costGrossMinor)}" placeholder="0,00"><span data-calculator-currency>${state.currency}</span></div></label><label class="form-field"><span>НДС затрат</span><select name="costVat">${vatOptions(state.costVatBasisPoints)}</select></label></div>
+      <div class="calculator-field-grid cost-extras-grid"><label class="form-field"><span>ВЭД</span><div class="input-suffix"><input name="foreignTradePercent" inputmode="decimal" value="${calculatorPercentValue(state.foreignTradeBasisPoints)}"><span>%</span></div></label><label class="form-field"><span>Доставка</span><div class="input-suffix"><input class="amount-input" name="deliveryGross" inputmode="decimal" value="${calculatorAmountValue(state.deliveryGrossMinor)}" placeholder="0,00"><span data-calculator-currency>${state.currency}</span></div></label><label class="form-field"><span>Монтаж</span><div class="input-suffix"><input class="amount-input" name="installationGross" inputmode="decimal" value="${calculatorAmountValue(state.installationGrossMinor)}" placeholder="0,00"><span data-calculator-currency>${state.currency}</span></div></label></div>
+      <p class="calculator-cost-note">ВЭД считается от стоимости оборудования без НДС. Доставка и монтаж очищаются по ставке НДС затрат.</p>
+      <div class="calculator-decision-row"><div class="calculator-margin-box"><label class="form-field calculator-margin-field"><span>Минимальная маржа</span><div class="input-suffix"><input name="minMarginPercent" inputmode="decimal" value="${calculatorPercentValue(state.minMarginBasisPoints)}"><span>%</span></div></label></div><div class="calculator-discount-box"><label class="form-field"><span>Предполагаемая скидка клиенту</span><div class="input-suffix"><input name="discountPercent" inputmode="decimal" value="${calculatorPercentValue(state.discountBasisPoints)}"><span>%</span></div></label></div></div>
+      <details class="calculator-formula calculator-formula-input"><summary>Как считается минимальная цена? (Формула)${icon("chevron-down")}</summary><div class="calculator-formula-body"><p>Все расчёты маржинальности ведутся <strong>без учёта НДС</strong>. Логика расчёта следующая:</p><div class="calculator-formula-step">1. ЗатратыБезНДС = (Себестоимость × (1 + %ВЭД) + Доставка + Монтаж) ÷ (1 + НДС_Затрат)</div><p>Маржа — это доля прибыли в выручке. Формула маржи:</p><div class="calculator-formula-equation">Маржа = (ВыручкаБезНДС − ЗатратыБезНДС) ÷ ВыручкаБезНДС</div><p>Исходя из этой формулы, чтобы найти необходимую выручку при известной целевой марже, преобразуем уравнение:</p><div class="calculator-formula-step is-accent">2. МинВыручкаБезНДС = ЗатратыБезНДС ÷ (1 − МинМаржа%)</div><p>Чтобы получить цену, которую нужно выставить клиенту, начисляем НДС продаж на минимальную выручку:</p><div class="calculator-formula-step is-success">3. МинДопустимаяЦена_с_НДС = МинВыручкаБезНДС × (1 + НДС_Выручки)</div></div></details>
+      <button class="primary-button calculator-submit" data-calculate-deal type="button">${icon("calculator")}Рассчитать показатели</button>
+    </article></div>
+    <div class="calculator-result-column" aria-live="polite"><h3 class="calculator-results-title">Результаты анализа</h3><article class="calculator-boundary-card"><header>Граничные условия <span data-calculator-min-margin-label></span></header><div><section><span>Минимально допустимая цена</span><strong data-calculator-result="minimum-gross">—</strong><small>с НДС</small></section><section><span>Максимальная скидка</span><strong data-calculator-result="maximum-discount">—</strong><small data-calculator-result="maximum-discount-amount">—</small></section></div></article>
+      <div class="calculator-scenario-grid"><article class="calculator-scenario before"><header>${icon("circle-dot")}До скидки</header><div class="calculator-money-metric"><div><span>Выручка без НДС</span><small data-calculator-result="revenue-before-rub" data-currency-finance-rub hidden></small></div><strong data-calculator-result="revenue-before">—</strong></div><div class="calculator-money-metric"><div><span>Прибыль</span><small data-calculator-result="profit-before-rub" data-currency-finance-rub hidden></small></div><strong data-calculator-result="profit-before">—</strong></div><div><span>Маржинальность</span><strong data-calculator-result="margin-before">—</strong></div><div><span>Премия, ставка</span><strong data-calculator-result="bonus-rate-before">—</strong></div><footer><div><span>Сумма премии</span><small data-calculator-result="bonus-before-rub" data-currency-bonus-rub hidden></small></div><strong data-calculator-result="bonus-before">—</strong></footer></article><article class="calculator-scenario after"><header>${icon("star")}<span data-calculator-discount-label>Со скидкой</span></header><div class="calculator-money-metric"><div><span>Выручка без НДС</span><small data-calculator-result="revenue-after-rub" data-currency-finance-rub hidden></small></div><strong data-calculator-result="revenue-after">—</strong></div><div class="calculator-money-metric"><div><span>Прибыль</span><small data-calculator-result="profit-after-rub" data-currency-finance-rub hidden></small></div><strong data-calculator-result="profit-after">—</strong></div><div><span>Маржинальность</span><strong data-calculator-result="margin-after">—</strong></div><div><span>Премия, ставка</span><strong data-calculator-result="bonus-rate-after">—</strong></div><footer><div><span>Сумма премии</span><small data-calculator-result="bonus-after-rub" data-currency-bonus-rub hidden></small></div><strong data-calculator-result="bonus-after">—</strong></footer></article></div>
+      <div class="calculator-loss-grid"><div class="calculator-loss-card calculator-lost-profit" data-calculator-lost-profit hidden>${icon("trending-down")}<div><span>Упущенная прибыль из-за скидки</span><strong data-calculator-result="lost-profit">—</strong><b data-calculator-result="lost-profit-rub" data-currency-loss-rub hidden></b></div></div><div class="calculator-loss-card calculator-lost-bonus" data-calculator-lost-bonus hidden>${icon("trending-down")}<div><span>Упущенная премия из-за скидки</span><strong data-calculator-result="lost-bonus">—</strong><b data-calculator-result="lost-bonus-rub" data-currency-loss-rub hidden></b></div></div></div>
+      <div class="calculator-floor-status" data-calculator-floor-status></div>
+      <details class="calculator-formula calculator-bonus-accordion"><summary>Справка по расчёту премии${icon("chevron-down")}</summary><div class="calculator-bonus-help-body"><span>Премия считается от суммы без НДС:</span><ul><li>1,5% при марже от 40%</li><li>1,0% при марже от 26% до 39,99%</li><li>0,5% при марже от 16% до 25,99%</li><li>0,3% при марже менее 16%</li></ul></div></details>
+    </div>
+  </form></section>`;
+}
+
+function calculatorFormState(form) {
+  return {
+    currency: form.elements.currency.value,
+    exchangeRateTenThousandths: parseFixed(form.elements.exchangeRate.value, 4) ?? 0,
+    baseGrossMinor: parseAmountInput(form.elements.baseGross.value) ?? 0,
+    costGrossMinor: parseAmountInput(form.elements.costGross.value) ?? 0,
+    deliveryGrossMinor: parseAmountInput(form.elements.deliveryGross.value) ?? 0,
+    installationGrossMinor: parseAmountInput(form.elements.installationGross.value) ?? 0,
+    foreignTradeBasisPoints: Math.max(0, parseFixed(form.elements.foreignTradePercent.value) ?? 0),
+    salesVatBasisPoints: Number(form.elements.salesVat.value),
+    costVatBasisPoints: Number(form.elements.costVat.value),
+    discountBasisPoints: Math.min(10000, Math.max(0, parseFixed(form.elements.discountPercent.value) ?? 0)),
+    minMarginBasisPoints: Math.min(9999, Math.max(0, parseFixed(form.elements.minMarginPercent.value) ?? 0)),
+  };
+}
+
+function formatCalculatorPercent(basisPoints) {
+  return basisPoints === null ? "—" : `${formatFixed(basisPoints).replace(".", ",")}%`;
+}
+
+function setCalculatorResult(form, key, value) {
+  const element = form.querySelector(`[data-calculator-result="${key}"]`);
+  if (element) element.textContent = value;
+}
+
+function renderDealCalculator(form) {
+  const result = calculateDeal(calculatorFormState(form));
+  form.querySelectorAll("[data-calculator-currency]").forEach((element) => { element.textContent = result.currency; });
+  setCalculatorResult(form, "margin-after", formatCalculatorPercent(result.marginAfterBasisPoints));
+  setCalculatorResult(form, "revenue-after", formatMoneyMinor(result.discountedNetMinor, result.currency));
+  setCalculatorResult(form, "profit-after", formatMoneyMinor(result.profitAfterMinor, result.currency));
+  setCalculatorResult(form, "bonus-after", formatMoneyMinor(result.bonusAfterMinor, result.currency));
+  setCalculatorResult(form, "bonus-rate-after", formatCalculatorPercent(result.bonusRateAfterBasisPoints));
+  setCalculatorResult(form, "minimum-gross", formatMoneyMinor(result.minimumGrossMinor, result.currency));
+  setCalculatorResult(form, "maximum-discount", formatCalculatorPercent(result.maximumDiscountBasisPoints));
+  setCalculatorResult(form, "maximum-discount-amount", formatMoneyMinor(result.maximumDiscountMinor, result.currency));
+  setCalculatorResult(form, "margin-before", formatCalculatorPercent(result.marginBeforeBasisPoints));
+  setCalculatorResult(form, "revenue-before", formatMoneyMinor(result.baseNetMinor, result.currency));
+  setCalculatorResult(form, "profit-before", formatMoneyMinor(result.profitBeforeMinor, result.currency));
+  setCalculatorResult(form, "bonus-rate-before", formatCalculatorPercent(result.bonusRateBeforeBasisPoints));
+  setCalculatorResult(form, "bonus-before", formatMoneyMinor(result.bonusBeforeMinor, result.currency));
+  form.querySelector("[data-calculator-min-margin-label]").textContent = `(по мин. марже ${formatCalculatorPercent(result.minMarginBasisPoints)})`;
+  form.querySelector("[data-calculator-discount-label]").textContent = `Со скидкой (${formatCalculatorPercent(result.discountBasisPoints)})`;
+  const foreignCurrency = result.currency !== "RUB";
+  const hasRate = result.currency === "RUB" || result.exchangeRateTenThousandths > 0;
+  form.querySelectorAll("[data-currency-bonus-rub]").forEach((element) => { element.hidden = !foreignCurrency; });
+  form.querySelectorAll("[data-currency-finance-rub]").forEach((element) => { element.hidden = !foreignCurrency; });
+  form.querySelectorAll("[data-currency-loss-rub]").forEach((element) => { element.hidden = !foreignCurrency; });
+  setCalculatorResult(form, "revenue-before-rub", hasRate ? formatMoneyMinor(result.baseNetRubMinor, "RUB") : "Укажите курс");
+  setCalculatorResult(form, "profit-before-rub", hasRate ? formatMoneyMinor(result.profitBeforeRubMinor, "RUB") : "Укажите курс");
+  setCalculatorResult(form, "revenue-after-rub", hasRate ? formatMoneyMinor(result.discountedNetRubMinor, "RUB") : "Укажите курс");
+  setCalculatorResult(form, "profit-after-rub", hasRate ? formatMoneyMinor(result.profitAfterRubMinor, "RUB") : "Укажите курс");
+  setCalculatorResult(form, "bonus-before-rub", hasRate ? `${formatMoneyMinor(result.bonusBeforeRubMinor, "RUB")} в рублях` : "Укажите курс");
+  setCalculatorResult(form, "bonus-after-rub", hasRate ? `${formatMoneyMinor(result.bonusAfterRubMinor, "RUB")} в рублях` : "Укажите курс");
+  setCalculatorResult(form, "lost-profit", formatMoneyMinor(result.lostProfitMinor, result.currency));
+  setCalculatorResult(form, "lost-profit-rub", hasRate ? formatMoneyMinor(result.lostProfitRubMinor, "RUB") : "Укажите курс");
+  setCalculatorResult(form, "lost-bonus-rub", hasRate ? formatMoneyMinor(result.lostBonusRubMinor, "RUB") : "Укажите курс");
+  const floor = form.querySelector("[data-calculator-floor-status]");
+  const hasInputs = result.baseGrossMinor > 0 && result.costGrossMinor > 0;
+  floor.dataset.tone = !hasInputs ? "neutral" : result.priceMeetsMinimum ? "success" : "danger";
+  floor.innerHTML = !hasInputs ? `${icon("info")}<div><strong>Введите данные сделки</strong><span>Укажите базовую цену и себестоимость оборудования.</span></div>` : result.priceMeetsMinimum ? `${icon("circle-check-big")}<div><strong>Отличная сделка!</strong><span>Предлагаемая скидка находится в рамках допустимой маржи.</span></div>` : `${icon("triangle-alert")}<div><strong>Требуется согласование</strong><span>Цена после скидки ниже минимально допустимой.</span></div>`;
+  form.querySelector("[data-calculator-lost-profit]").hidden = result.lostProfitMinor <= 0;
+  form.querySelector("[data-calculator-lost-bonus]").hidden = result.lostBonusMinor <= 0;
+  setCalculatorResult(form, "lost-bonus", formatMoneyMinor(result.lostBonusMinor, result.currency));
+  refreshIcons();
+  return result;
+}
+
+function syncCalculatorCurrency(form, { clearForeignRate = false } = {}) {
+  const currency = form.elements.currency.value;
+  const rate = form.elements.exchangeRate;
+  const button = form.querySelector("[data-load-cbr-rate]");
+  if (currency === "RUB") { rate.value = "1,0000"; rate.readOnly = true; button.disabled = true; form.querySelector("[data-calculator-rate-status]").textContent = "Для рубля курс равен 1,0000"; }
+  else { rate.readOnly = false; button.disabled = false; if (clearForeignRate) rate.value = ""; }
+}
+
+async function loadCalculatorRate(form) {
+  const currency = form.elements.currency.value;
+  if (currency === "RUB") return;
+  const button = form.querySelector("[data-load-cbr-rate]"); const status = form.querySelector("[data-calculator-rate-status]");
+  button.disabled = true; status.textContent = "Загружаем курс ЦБ…";
+  try {
+    const result = await fetchCbrRate(currency, form.elements.rateDate.value || localIsoDate());
+    form.elements.exchangeRate.value = formatFixed(result.rateTenThousandths, 4).replace(".", ",");
+    status.textContent = `Курс ЦБ на ${formatDate(form.elements.rateDate.value || localIsoDate())} загружен`;
+    renderDealCalculator(form);
+  } catch (error) {
+    status.textContent = `${error.message}. Курс можно ввести вручную.`;
+  } finally { button.disabled = false; }
+}
+
+function bindDealCalculator(form) {
+  if (!form || form.dataset.bound === "true") return;
+  form.dataset.bound = "true";
+  form.addEventListener("input", (event) => {
+    if (event.target.classList.contains("amount-input")) { event.target.value = formatAmountInput(event.target.value); event.target.setSelectionRange(event.target.value.length, event.target.value.length); }
+    renderDealCalculator(form);
+  });
+  form.addEventListener("change", async (event) => {
+    if (event.target.name === "currency") { syncCalculatorCurrency(form, { clearForeignRate: true }); renderDealCalculator(form); if (event.target.value !== "RUB") await loadCalculatorRate(form); }
+    else if (event.target.name === "rateDate" && form.elements.currency.value !== "RUB") await loadCalculatorRate(form);
+  });
+  form.addEventListener("click", async (event) => {
+    if (event.target.closest("[data-load-cbr-rate]")) await loadCalculatorRate(form);
+    if (event.target.closest("[data-calculate-deal]")) { renderDealCalculator(form); form.querySelector(".calculator-result-column")?.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  });
+  syncCalculatorCurrency(form); renderDealCalculator(form);
+}
+
+async function openDealCalculatorModal(project) {
+  const root = ensureOverlayRoot(); const modal = document.createElement("div"); modal.className = "modal-backdrop modal-over-drawer calculator-modal-backdrop";
+  modal.innerHTML = `<section class="calculator-dialog" role="dialog" aria-modal="true" aria-labelledby="calculator-modal-title" tabindex="-1"><header class="dialog-header"><div><p class="eyebrow">Моделирование сделки</p><h2 id="calculator-modal-title">Калькулятор маржи и скидки</h2></div><button class="icon-button" data-close-calculator type="button" aria-label="Закрыть">${icon("x")}</button></header>${dealCalculatorMarkup(project)}</section>`;
+  let close = () => modal.remove(); modal.addEventListener("click", (event) => { if (event.target === modal || event.target.closest("[data-close-calculator]")) close(); });
+  root.append(modal); bindDealCalculator(modal.querySelector("[data-deal-calculator-form]")); close = manageModalFocus(modal, { onEscape: () => close(), initialFocus: () => modal.querySelector("[name='baseGross']") }); await refreshIcons();
 }
 
 function timelineFiltersMarkup(context) {
@@ -374,6 +568,7 @@ export async function renderRoute(routeKey = routeFromHash(), { focus = false, r
   else if (activeRoute === "directories") content.innerHTML = await directoriesMarkup();
   else if (activeRoute === "timeline") content.innerHTML = await timelinePageMarkup();
   else if (activeRoute === "finance") content.innerHTML = await financialSummaryMarkup();
+  else if (activeRoute === "deal-calculator") content.innerHTML = dealCalculatorMarkup();
   else if (activeRoute === "data-exchange") content.innerHTML = await dataExchangeMarkup();
   else if (activeRoute === "settings") content.innerHTML = await settingsMarkup();
   else content.innerHTML = emptyStateMarkup(ROUTES[activeRoute]);
@@ -382,6 +577,7 @@ export async function renderRoute(routeKey = routeFromHash(), { focus = false, r
   if (globalSearch) globalSearch.value = projectWorkspace.query;
   content.removeAttribute("aria-busy"); await refreshIcons();
   if (activeRoute === "finance") { const context = await loadProjectContext(); await renderFinanceChart(buildFinancialForecast(context.projects, currentPeriod())); }
+  if (activeRoute === "deal-calculator") bindDealCalculator(content.querySelector("[data-deal-calculator-form]"));
   if (activeRoute === "timeline") scrollTimelineToCurrentMonth();
   if (focus) main?.focus({ preventScroll: true });
 }
@@ -547,8 +743,8 @@ function financialSectionMarkup(project = {}) {
   project ??= {};
   const currency = CURRENCIES.includes(project.currency) ? project.currency : "RUB";
   const rate = currency === "RUB" ? 100 : project.exchangeRateHundredths;
-  return `<div class="finance-intro"><div><strong>Параметры договора</strong><p>Суммы хранятся точно до копейки или цента.</p></div><span class="calculation-badge">Автоматический расчёт</span></div>
-    <fieldset class="segment-field"><legend>Валюта проекта <em>*</em></legend><div class="segmented currency-segments">${CURRENCIES.map((value) => `<label><input type="radio" name="currency" value="${value}" ${currency === value ? "checked" : ""}><span>${value}<small>${value === "RUB" ? "Российский рубль" : value === "USD" ? "Доллар США" : "Евро"}</small></span></label>`).join("")}</div><small data-error-for="currency"></small></fieldset>
+  return `<div class="finance-intro"><div><strong>Параметры договора</strong><p>Суммы хранятся точно до копейки или цента.</p></div><div class="finance-intro-actions"><span class="calculation-badge">Автоматический расчёт</span><button class="secondary-button" data-open-deal-calculator type="button">${icon("calculator")}Калькулятор маржи/скидки</button></div></div>
+    <fieldset class="segment-field"><legend>Валюта проекта <em>*</em></legend><div class="segmented currency-segments">${CURRENCIES.map((value) => `<label><input type="radio" name="currency" value="${value}" ${currency === value ? "checked" : ""}><span>${value}<small>${currencyDisplayName(value)}</small></span></label>`).join("")}</div><small data-error-for="currency"></small></fieldset>
     <div class="form-grid two-columns"><label class="form-field"><span>Курс к RUB <em>*</em></span><div class="input-suffix"><input name="exchangeRate" inputmode="decimal" value="${escapeHtml(formatFixed(rate))}" ${currency === "RUB" ? "readonly" : ""}><span>RUB</span></div><small>${currency === "RUB" ? "Для рубля курс всегда равен 1,00" : "Введите курс для этого проекта"}</small><small data-error-for="exchangeRate"></small></label><label class="form-field"><span>Сумма договора без НДС <em>*</em></span><div class="input-suffix"><input name="contractAmountNetMinor" inputmode="decimal" value="${escapeHtml(formatFixed(project.contractAmountNetMinor))}"><span data-currency-label>${currency}</span></div><small data-error-for="contractAmountNetMinor"></small></label></div>
     <div class="form-grid two-columns"><label class="form-field"><span>Ставка НДС</span><div class="readonly-value"><strong data-finance-value="vat">22,00%</strong><small>Определяется регионом проекта</small></div></label><label class="form-field"><span>Сумма договора с НДС</span><div class="readonly-value"><strong data-finance-value="gross">—</strong><small>База графика платежей</small></div></label></div>
     <div class="form-grid two-columns"><label class="form-field"><span>Планируемая маржа <em>*</em></span><div class="input-suffix"><input name="marginBasisPoints" inputmode="decimal" value="${escapeHtml(formatFixed(project.marginBasisPoints))}"><span>%</span></div><small data-error-for="marginBasisPoints"></small></label><label class="form-field"><span>Планируемая прибыль без НДС</span><div class="readonly-value"><strong data-finance-value="profit">—</strong><small>Сумма без НДС × маржа</small></div></label></div>
@@ -698,6 +894,7 @@ async function openProjectDrawer(projectId = null) {
   });
   form.addEventListener("click", async (event) => {
     const tab = event.target.closest("[data-form-tab]"); if (tab) activateFormTab(form, tab.dataset.formTab);
+    if (event.target.closest("[data-open-deal-calculator]")) { await openDealCalculatorModal({ ...projectDataFromForm(form), tkpNumber: project?.tkpNumber, description: form.elements.description.value }); return; }
     const quick = event.target.closest("[data-quick-add]"); if (quick) await openDirectoryModal(quick.dataset.quickAdd, null, (record) => { const name = { customers: "customerId", managers: "managerId", organizations: "organizationId" }[quick.dataset.quickAdd]; const select = form.elements[name]; select.insertAdjacentHTML("beforeend", `<option value="${record.id}">${escapeHtml(record.name)}</option>`); select.value = record.id; drawerDirty = true; });
     if (event.target.closest("[data-add-payment]")) {
       const payments = paymentStates.get(form) ?? [];
@@ -840,7 +1037,7 @@ export async function initializeShell(controller = {}, options = {}) {
 }
 
 export function setStorageStatus(status, text) { const element = document.querySelector("#storage-status"); element.dataset.status = status; document.querySelector("#storage-status-text").textContent = text; }
-export function setStageReady() { const pill = document.querySelector(".stage-pill"); pill.innerHTML = `<span>Этап ${APP_STAGE} из ${APP_STAGE_COUNT}</span><strong>Финальная приёмка</strong>`; document.querySelector("#new-project-button").disabled = false; }
+export function setAppReady() { document.querySelector("#new-project-button").disabled = false; }
 export function hideLoadingScreen() { document.querySelector("#loading-screen").hidden = true; }
 export function showBlockingError(message) { document.querySelector("#loading-screen").hidden = true; document.querySelector("#app-shell").setAttribute("aria-hidden", "true"); document.querySelector("#blocking-error-message").textContent = message; document.querySelector("#blocking-error").hidden = false; document.querySelector("#reload-app-button").onclick = () => window.location.reload(); setStorageStatus("error", "Недоступна"); }
 export function showToast(title, message, type = "success") { const toast = document.createElement("div"); toast.className = "toast"; toast.dataset.type = type; toast.innerHTML = `<div><strong>${escapeHtml(title)}</strong><span>${escapeHtml(message)}</span></div>`; document.querySelector("#toast-region").append(toast); window.setTimeout(() => toast.remove(), 4200); }
