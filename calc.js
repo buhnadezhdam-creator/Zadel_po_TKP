@@ -26,6 +26,37 @@ export const DECIMAL_SCALE = 100;
 export const ACTIVE_PROJECT_STATUSES = Object.freeze(PROJECT_STATUSES.slice(0, 6));
 export const PRESET_VIEWS = Object.freeze(["active", "contracts-month", "attention", "payments-month", "drafts", "archive"]);
 
+let localIdCounter = 0;
+
+export function createId() {
+  const browserCrypto = globalThis.crypto;
+  if (typeof browserCrypto?.randomUUID === "function") {
+    try {
+      return browserCrypto.randomUUID();
+    } catch {
+      // Локальный HTTP-адрес может ограничивать Web Crypto даже при наличии метода.
+    }
+  }
+
+  localIdCounter = (localIdCounter + 1) % Number.MAX_SAFE_INTEGER;
+  const timePart = Date.now().toString(36);
+  const counterPart = localIdCounter.toString(36).padStart(4, "0");
+  let randomPart = "";
+
+  if (typeof browserCrypto?.getRandomValues === "function") {
+    try {
+      const values = new Uint32Array(2);
+      browserCrypto.getRandomValues(values);
+      randomPart = [...values].map((value) => value.toString(36).padStart(7, "0")).join("");
+    } catch {
+      randomPart = "";
+    }
+  }
+
+  if (!randomPart) randomPart = Math.random().toString(36).slice(2, 14).padEnd(12, "0");
+  return `local-${timePart}-${counterPart}-${randomPart}`;
+}
+
 export const BASE_REQUIRED_FIELDS = Object.freeze([
   "taxRegion",
   "managerId",
@@ -141,7 +172,7 @@ export function paymentPercentBasisPoints(payment, grossMinor) {
 export function normalizePayment(payment, grossMinor) {
   const inputMode = PAYMENT_MODES.includes(payment.inputMode) ? payment.inputMode : "PERCENT";
   const normalized = {
-    id: payment.id ?? crypto.randomUUID(),
+    id: payment.id ?? createId(),
     order: Number(payment.order) || 1,
     title: String(payment.title ?? ""),
     comment: String(payment.comment ?? ""),

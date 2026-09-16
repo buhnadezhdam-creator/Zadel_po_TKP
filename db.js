@@ -4,6 +4,7 @@ import {
   SALES_DIRECTIONS,
   buildFinancialForecast,
   calculateProjectFinancials,
+  createId,
   filterAndSortProjects,
   getProjectWarnings,
   getPeriodRange,
@@ -14,13 +15,13 @@ import {
   validateBaseProject,
   validateEmail,
   validateFinancialProject,
-} from "./calc.js?v=9.6";
-import { getTimelineEvents } from "./timeline.js?v=9.6";
+} from "./calc.js?v=10.4";
+import { getTimelineEvents } from "./timeline.js?v=10.4";
 import {
   BACKUP_SECTIONS, CSV_FIELDS, analyzeCsvImport, autoMapCsvHeaders,
   backupFilename, buildBackupPayload, parseBackupJson, parseCsvDate, parseCsvNumber, parseCsvText,
   projectsToCsv, validateBackupPayload,
-} from "./import-export.js?v=9.6";
+} from "./import-export.js?v=10.4";
 
 const DEXIE_URL = "https://unpkg.com/dexie@4.4.4/dist/modern/dexie.min.mjs";
 export const DB_NAME = "tkp_planner";
@@ -187,7 +188,7 @@ function normalizeDirectoryRecord(type, input, existing = null) {
   const errors = {};
   const maxName = type === "managers" ? 150 : 200;
   if (name.length < 2 || name.length > maxName) errors.name = `Введите от 2 до ${maxName} символов`;
-  const record = { id: existing?.id ?? input.id ?? crypto.randomUUID(), name, isActive: input.isActive ?? existing?.isActive ?? true, createdAt: existing?.createdAt ?? nowIso(), updatedAt: nowIso() };
+  const record = { id: existing?.id ?? input.id ?? createId(), name, isActive: input.isActive ?? existing?.isActive ?? true, createdAt: existing?.createdAt ?? nowIso(), updatedAt: nowIso() };
   if (type === "customers") {
     Object.assign(record, { taxId: normalizeTaxId(input.taxId), contactPerson: String(input.contactPerson ?? "").trim(), phone: String(input.phone ?? "").trim(), email: String(input.email ?? "").trim() });
     if (!record.taxId || record.taxId.length > 20) errors.taxId = "Введите ИНН длиной до 20 символов";
@@ -254,7 +255,7 @@ export async function deleteDirectory(type, id) {
 function projectDefaults(input = {}) {
   const now = nowIso();
   const record = {
-    id: input.id ?? crypto.randomUUID(), tkpNumber: input.tkpNumber ?? null, isDraft: input.isDraft ?? true, isArchived: input.isArchived ?? false,
+    id: input.id ?? createId(), tkpNumber: input.tkpNumber ?? null, isDraft: input.isDraft ?? true, isArchived: input.isArchived ?? false,
     taxRegion: input.taxRegion ?? "RUSSIA", managerId: input.managerId ?? "", customerId: input.customerId ?? "", status: input.status ?? "Новая заявка",
     description: input.description ?? "", salesDirection: input.salesDirection ?? "", organizationId: input.organizationId ?? "", probability: Number(input.probability ?? 50),
     revisionNumber: Number(input.revisionNumber ?? 1), requestReceivedDate: input.requestReceivedDate ?? "", initialProposalSentDate: input.initialProposalSentDate ?? "",
@@ -262,6 +263,8 @@ function projectDefaults(input = {}) {
     currency: input.currency ?? "RUB",
     exchangeRateHundredths: input.currency === "RUB" ? 100 : input.exchangeRateHundredths ?? null,
     exchangeRate: input.currency === "RUB" ? 1 : input.exchangeRate ?? null,
+    exchangeRateDate: input.currency === "RUB" ? "" : input.exchangeRateDate ?? "",
+    exchangeRateEffectiveDate: input.currency === "RUB" ? "" : input.exchangeRateEffectiveDate ?? "",
     contractAmountNetMinor: input.contractAmountNetMinor ?? input.contractAmountMinor ?? null,
     marginBasisPoints: input.marginBasisPoints ?? null,
     payments: Array.isArray(input.payments) ? structuredClone(input.payments) : [], isDemo: Boolean(input.isDemo), ownerId: input.ownerId ?? null, createdBy: input.createdBy ?? null, updatedBy: input.updatedBy ?? null,
@@ -341,7 +344,7 @@ export async function setProjectArchived(id, isArchived) {
 export async function copyProject(id) {
   const source = await getProject(id);
   if (!source) throw new Error("Проект не найден");
-  return saveProject(projectDefaults({ ...source, id: crypto.randomUUID(), tkpNumber: null, isDraft: true, isArchived: false, createdAt: nowIso(), payments: source.payments.map((payment) => ({ ...payment, id: crypto.randomUUID() })) }), { asDraft: true });
+  return saveProject(projectDefaults({ ...source, id: createId(), tkpNumber: null, isDraft: true, isArchived: false, createdAt: nowIso(), payments: source.payments.map((payment) => ({ ...payment, id: createId() })) }), { asDraft: true });
 }
 export async function deleteProject(id) { await getDatabase().projects.delete(id); await touchDataChanged(); return { ok: true }; }
 
@@ -406,7 +409,7 @@ export async function saveSavedView(input) {
   const duplicate = (await getDatabase().savedViews.toArray()).find((view) => view.id !== input.id && view.name.toLocaleLowerCase("ru-RU") === name.toLocaleLowerCase("ru-RU"));
   if (duplicate) return { ok: false, errors: { name: "Представление с таким названием уже существует" } };
   const now = nowIso();
-  const record = { id: existing?.id ?? crypto.randomUUID(), name, preset: input.preset ?? "active", query: input.query ?? "", filters: structuredClone(input.filters ?? {}), sort: structuredClone(input.sort ?? {}), visibleColumns: [...(input.visibleColumns ?? [])], columnOrder: [...(input.columnOrder ?? [])], pinnedCount: Number(input.pinnedCount) || 0, createdAt: existing?.createdAt ?? now, updatedAt: now };
+  const record = { id: existing?.id ?? createId(), name, preset: input.preset ?? "active", query: input.query ?? "", filters: structuredClone(input.filters ?? {}), sort: structuredClone(input.sort ?? {}), visibleColumns: [...(input.visibleColumns ?? [])], columnOrder: [...(input.columnOrder ?? [])], pinnedCount: Number(input.pinnedCount) || 0, createdAt: existing?.createdAt ?? now, updatedAt: now };
   await getDatabase().savedViews.put(record);
   await touchDataChanged();
   return { ok: true, record };
@@ -433,7 +436,7 @@ const primaryKeyOf = (name, record) => name === "settings" || name === "meta" ? 
 
 export async function runStorageDiagnostics() {
   const db = await initDatabase();
-  const token = `diagnostic-${crypto.randomUUID()}`;
+  const token = `diagnostic-${createId()}`;
   const countsBefore = await getDatabaseSummary();
   const checks = [];
   try {
@@ -453,7 +456,7 @@ export async function runStorageDiagnostics() {
 }
 
 export async function runStage2Diagnostics() {
-  const db = await initDatabase(); const countsBefore = await getDatabaseSummary(); const checks = []; const token = crypto.randomUUID().slice(0, 8);
+  const db = await initDatabase(); const countsBefore = await getDatabaseSummary(); const checks = []; const token = createId().slice(0, 8);
   try {
     await db.transaction("rw", db.projects, db.customers, db.managers, db.organizations, db.meta, async () => {
       const customer = (await saveDirectory("customers", { name: `ООО Диагностика ${token}`, taxId: token, contactPerson: "Тест", phone: "+7 900 000-00-00", email: `${token}@example.test` })).record;
@@ -466,7 +469,7 @@ export async function runStage2Diagnostics() {
       const unused = (await saveDirectory("organizations", { name: `Неиспользуемая ${token}` })).record;
       if (!(await deleteDirectory("organizations", unused.id)).ok) throw new Error("Неиспользуемая запись не удалена");
       checks.push("directories:crud-search-duplicates");
-      const base = { taxRegion: "RUSSIA", managerId: manager.id, customerId: customer.id, status: "Новая заявка", description: "Диагностический проект", salesDirection: "Инжиниринг", organizationId: organization.id, probability: 50, revisionNumber: 1, requestReceivedDate: "2026-01-02", initialProposalSentDate: "2026-01-03", plannedContractDate: "2026-02-01", plannedShipmentDate: "2026-03-01", plannedDocumentsCloseDate: "2026-03-10", currency: "RUB", exchangeRateHundredths: 100, contractAmountNetMinor: 100000, marginBasisPoints: 1500, payments: [{ id: crypto.randomUUID(), order: 1, title: "Оплата", comment: "", plannedDate: "2026-03-15", inputMode: "PERCENT", percentBasisPoints: 10000, amountMinor: 0 }] };
+      const base = { taxRegion: "RUSSIA", managerId: manager.id, customerId: customer.id, status: "Новая заявка", description: "Диагностический проект", salesDirection: "Инжиниринг", organizationId: organization.id, probability: 50, revisionNumber: 1, requestReceivedDate: "2026-01-02", initialProposalSentDate: "2026-01-03", plannedContractDate: "2026-02-01", plannedShipmentDate: "2026-03-01", plannedDocumentsCloseDate: "2026-03-10", currency: "RUB", exchangeRateHundredths: 100, contractAmountNetMinor: 100000, marginBasisPoints: 1500, payments: [{ id: createId(), order: 1, title: "Оплата", comment: "", plannedDate: "2026-03-15", inputMode: "PERCENT", percentBasisPoints: 10000, amountMinor: 0 }] };
       const draft = (await saveProject({ description: "Частичный черновик" }, { asDraft: true })).record;
       if (draft.tkpNumber !== null) throw new Error("Черновик без даты получил номер");
       if ((await saveProject({ description: "Нельзя завершить" }, { asDraft: false })).ok) throw new Error("Неполный проект прошёл валидацию");
@@ -483,7 +486,7 @@ export async function runStage2Diagnostics() {
       await db.meta.put({ key: "tkpCounter:2030", value: 999 });
       const after999 = (await saveProject({ ...base, id: undefined, requestReceivedDate: "2030-01-02" }, { asDraft: false })).record;
       if (after999.tkpNumber !== "ТКП-2030-1000") throw new Error("Номер не расширился после 999");
-      await db.projects.put({ ...projectDefaults(base), id: crypto.randomUUID(), tkpNumber: "ТКП-2031-1205", requestReceivedDate: "2031-01-02" });
+      await db.projects.put({ ...projectDefaults(base), id: createId(), tkpNumber: "ТКП-2031-1205", requestReceivedDate: "2031-01-02" });
       const afterImport = (await saveProject({ ...base, id: undefined, requestReceivedDate: "2031-02-02" }, { asDraft: false })).record;
       if (afterImport.tkpNumber !== "ТКП-2031-1206") throw new Error("Не учтён высокий импортированный номер");
       const deletedNumber = (await saveProject({ ...base, id: undefined, requestReceivedDate: "2032-01-02" }, { asDraft: false })).record;
@@ -508,7 +511,7 @@ export async function runStage3Diagnostics() {
   const db = await initDatabase();
   const countsBefore = await getDatabaseSummary();
   const checks = [];
-  const token = crypto.randomUUID().slice(0, 8);
+  const token = createId().slice(0, 8);
   try {
     await db.transaction("rw", db.projects, db.customers, db.managers, db.organizations, db.meta, async () => {
       const customer = (await saveDirectory("customers", { name: `Финансы ${token}`, taxId: `F${token}`, contactPerson: "Тест", phone: "+7 900 000-00-00", email: `${token}@finance.test` })).record;
@@ -520,8 +523,8 @@ export async function runStage3Diagnostics() {
         requestReceivedDate: "2035-01-02", initialProposalSentDate: "2035-01-03", plannedContractDate: "2035-02-01", plannedShipmentDate: "2035-03-01", plannedDocumentsCloseDate: "2035-03-10",
         currency: "USD", exchangeRateHundredths: 9050, contractAmountNetMinor: 100000000, marginBasisPoints: 1550,
         payments: [
-          { id: crypto.randomUUID(), order: 1, title: "Аванс", comment: "", plannedDate: "2035-02-05", inputMode: "PERCENT", percentBasisPoints: 5000, amountMinor: 0 },
-          { id: crypto.randomUUID(), order: 2, title: "После отгрузки", comment: "", plannedDate: "2035-03-05", inputMode: "AMOUNT", percentBasisPoints: 0, amountMinor: 61000000 },
+          { id: createId(), order: 1, title: "Аванс", comment: "", plannedDate: "2035-02-05", inputMode: "PERCENT", percentBasisPoints: 5000, amountMinor: 0 },
+          { id: createId(), order: 2, title: "После отгрузки", comment: "", plannedDate: "2035-03-05", inputMode: "AMOUNT", percentBasisPoints: 0, amountMinor: 61000000 },
         ],
       };
       const saved = await saveProject(base, { asDraft: false });
@@ -531,17 +534,17 @@ export async function runStage3Diagnostics() {
       if (stored.paymentScheduleStatus !== "FULL" || stored.payments[0].amountMinor !== 61000000 || stored.payments[1].percentBasisPoints !== 5000) throw new Error("Смешанный график сохранён неверно");
       checks.push("finance:persist-derived-mixed");
 
-      const incomplete = await saveProject({ ...base, id: undefined, requestReceivedDate: "2036-01-02", payments: [{ ...base.payments[0], id: crypto.randomUUID(), percentBasisPoints: 5000 }] }, { asDraft: false });
+      const incomplete = await saveProject({ ...base, id: undefined, requestReceivedDate: "2036-01-02", payments: [{ ...base.payments[0], id: createId(), percentBasisPoints: 5000 }] }, { asDraft: false });
       if (!incomplete.ok || !incomplete.warnings.includes("График платежей заполнен не полностью")) throw new Error("Неполный график не сохранён с предупреждением");
-      const over = await saveProject({ ...base, id: undefined, requestReceivedDate: "2037-01-02", payments: [{ ...base.payments[1], id: crypto.randomUUID(), amountMinor: 122000002 }] }, { asDraft: false });
+      const over = await saveProject({ ...base, id: undefined, requestReceivedDate: "2037-01-02", payments: [{ ...base.payments[1], id: createId(), amountMinor: 122000002 }] }, { asDraft: false });
       if (over.ok || !over.errors.payments) throw new Error("Переполненный график не заблокирован");
       const draft = await saveProject({ currency: "EUR", exchangeRateHundredths: null, contractAmountNetMinor: 0, marginBasisPoints: null, payments: [] }, { asDraft: true });
       if (!draft.ok) throw new Error("Финансово неполный черновик не сохранён");
       checks.push("finance:incomplete-over-draft");
 
-      const twelve = Array.from({ length: 12 }, (_, index) => ({ id: crypto.randomUUID(), order: index + 1, title: `Платёж ${index + 1}`, comment: "", plannedDate: "2035-03-05", inputMode: "PERCENT", percentBasisPoints: index === 11 ? 837 : 833, amountMinor: 0 }));
+      const twelve = Array.from({ length: 12 }, (_, index) => ({ id: createId(), order: index + 1, title: `Платёж ${index + 1}`, comment: "", plannedDate: "2035-03-05", inputMode: "PERCENT", percentBasisPoints: index === 11 ? 837 : 833, amountMinor: 0 }));
       if (Object.keys(validateFinancialProject({ ...base, payments: twelve }).errors).length) throw new Error("Корректный график из 12 платежей отклонён");
-      if (!validateFinancialProject({ ...base, payments: [...twelve, { ...twelve[0], id: crypto.randomUUID() }] }).errors.payments) throw new Error("Тринадцатый платёж не заблокирован");
+      if (!validateFinancialProject({ ...base, payments: [...twelve, { ...twelve[0], id: createId() }] }).errors.payments) throw new Error("Тринадцатый платёж не заблокирован");
       checks.push("payments:limits-validation");
       throw new Error("planned-stage3-rollback");
     });
@@ -650,12 +653,12 @@ export async function runStage5Diagnostics() {
 
 export async function runStage6Diagnostics() {
   const checks = []; const headers = CSV_FIELDS.map((field) => field[1]);
-  const base = ["ТКП-2042-901", "Россия", "Импорт Менеджер", "ООО Импорт", "6600000000", "Анна", "+7 900 000-00-00", "import@example.test", "Переговоры", "Импорт проекта", "Инжиниринг", "ООО Импорт Организация", "50", "1", "01.08.2042", "2042-08-02", "", "15.09.2042", "15.10.2042", "15.11.2042", "RUB", "1", "100000", "20", "1", "Аванс", "", "20.09.2042", "PERCENT", "50", "61000"];
+  const base = ["ТКП-2042-901", "Россия", "Импорт Менеджер", "ООО Импорт", "6600000000", "Анна", "+7 900 000-00-00", "import@example.test", "Переговоры", "Импорт проекта", "Инжиниринг", "ООО Импорт Организация", "50", "1", "01.08.2042", "2042-08-02", "", "15.09.2042", "15.10.2042", "15.11.2042", "RUB", "1", "", "", "100000", "20", "1", "Аванс", "", "20.09.2042", "PERCENT", "50", "61000"];
   const quote = (value, delimiter) => { const text = String(value ?? ""); return text.includes(delimiter) ? `"${text.replace(/"/g, '""')}"` : text; };
   for (const delimiter of [";", ",", "\t"]) { const csv = `\uFEFF${headers.map((value) => quote(value, delimiter)).join(delimiter)}\r\n${base.map((value) => quote(value, delimiter)).join(delimiter)}`; const parsed = parseCsvText(csv); if (parsed.delimiter !== delimiter || parsed.rows.length !== 1) throw new Error(`Не определён разделитель ${JSON.stringify(delimiter)}`); }
   if (parseCsvDate("31.12.2042") !== "2042-12-31" || parseCsvDate("2042-01-05") !== "2042-01-05" || parseCsvNumber("1 234,56 ₽") !== 123456 || parseCsvNumber("1,234.56 USD") !== 123456 || parseCsvNumber("1 234,56 CNY") !== 123456) throw new Error("Неверный разбор дат или чисел"); checks.push("csv:delimiters-utf8-dates-numbers");
 
-  const second = [...base]; second[24] = "2"; second[25] = "Финал"; second[27] = "20.11.2042"; second[29] = "50"; const csv = `\uFEFF${headers.join(";")}\r\n${base.join(";")}\r\n${second.join(";")}`; const parsed = parseCsvText(csv); const mapping = autoMapCsvHeaders(parsed.headers); const analysis = analyzeCsvImport(parsed, mapping, []);
+  const second = [...base]; second[26] = "2"; second[27] = "Финал"; second[29] = "20.11.2042"; second[31] = "50"; const csv = `\uFEFF${headers.join(";")}\r\n${base.join(";")}\r\n${second.join(";")}`; const parsed = parseCsvText(csv); const mapping = autoMapCsvHeaders(parsed.headers); const analysis = analyzeCsvImport(parsed, mapping, []);
   if (analysis.counts.importable !== 1 || analysis.groups[0].project.payments.length !== 2 || analysis.groups[0].project.payments.reduce((sum, payment) => sum + payment.amountMinor, 0) !== 12200000) throw new Error("Не собран график из двух платежей"); checks.push("csv:group-first-row-multiple-payments");
   const projectIndexes = CSV_FIELDS.map((field, index) => ({ field, index })).filter(({ field }) => field[2] === "project" && field[0] !== "tkpNumber"); let conflictsTested = 0;
   for (const { field, index } of projectIndexes) { const conflictRow = [...second]; conflictRow[index] = `${base[index]}_ИНОЕ`; const conflictCsv = `${headers.join(";")}\r\n${base.join(";")}\r\n${conflictRow.join(";")}`; const result = analyzeCsvImport(parseCsvText(conflictCsv), mapping, []); if (!result.groups[0].conflicts.some((item) => item.field === field[1])) throw new Error(`Не обнаружен конфликт поля ${field[1]}`); conflictsTested += 1; }
@@ -667,10 +670,10 @@ export async function runStage6Diagnostics() {
     { mode: "", percent: "", amount: "122000", expected: "AMOUNT" },
     { mode: "", percent: "100", amount: "122000", expected: "PERCENT" },
   ];
-  for (const item of modeCases) { const row = [...base]; row[28] = item.mode; row[29] = item.percent; row[30] = item.amount; const result = analyzeCsvImport(parseCsvText(`${headers.join(";")}\r\n${row.join(";")}`), mapping, []); if (!result.groups[0].importable || result.groups[0].project.payments[0].inputMode !== item.expected) throw new Error(`Не определён режим платежа ${JSON.stringify(item)}`); }
-  const inconsistent = [...base]; inconsistent[29] = "50"; inconsistent[30] = "60000"; const inconsistentResult = analyzeCsvImport(parseCsvText(`${headers.join(";")}\r\n${inconsistent.join(";")}`), mapping, []); if (!inconsistentResult.groups[0].errors.some((item) => item.message.includes("не согласованы"))) throw new Error("Несогласованные процент и сумма не заблокированы"); checks.push("csv:all-payment-modes-consistency");
-  const roundTripSource = { tkpNumber: "ТКП-2042-777", taxRegion: "RUSSIA", managerName: "Мария Импорт", customerName: "ООО Заказчик RoundTrip", customerTaxId: "6600000777", customerContactPerson: "Елена", customerPhone: "+7 900 000-07-77", customerEmail: "roundtrip@example.test", status: "Переговоры", description: "Тест; с разделителем", salesDirection: "Инжиниринг", organizationName: "ООО Организация RoundTrip", probability: 50, revisionNumber: 2, requestReceivedDate: "2042-01-01", initialProposalSentDate: "2042-01-02", lastProposalRevisionDate: "2042-01-03", plannedContractDate: "2042-02-01", plannedShipmentDate: "2042-03-01", plannedDocumentsCloseDate: "2042-04-01", currency: "EUR", exchangeRateHundredths: 9250, contractAmountNetMinor: 10000000, marginBasisPoints: 1250, payments: [{ order: 1, title: "Аванс", comment: "Первая часть", plannedDate: "2042-02-01", inputMode: "PERCENT", percentBasisPoints: 5000, amountMinor: 6100000 }, { order: 2, title: "Финал", comment: "После поставки", plannedDate: "2042-03-01", inputMode: "AMOUNT", percentBasisPoints: 5000, amountMinor: 6100000 }] };
-  const roundTrip = parseCsvText(projectsToCsv([roundTripSource])); const roundTripMapping = autoMapCsvHeaders(roundTrip.headers); const roundTripAnalysis = analyzeCsvImport(roundTrip, roundTripMapping, []); const roundTripProject = roundTripAnalysis.groups[0]?.project; if (roundTrip.rows.length !== 2 || roundTrip.rows[0].values["Краткое описание"] !== "Тест; с разделителем" || !roundTripAnalysis.groups[0]?.importable || roundTripProject.customerTaxId !== roundTripSource.customerTaxId || roundTripProject.currency !== "EUR" || roundTripProject.contractAmountNetMinor !== roundTripSource.contractAmountNetMinor || roundTripProject.payments.length !== 2 || roundTripProject.payments[1].inputMode !== "AMOUNT") throw new Error("CSV-экспорт не проходит полный повторный разбор"); checks.push("csv:export-roundtrip-all-fields-bom-quotes");
+  for (const item of modeCases) { const row = [...base]; row[30] = item.mode; row[31] = item.percent; row[32] = item.amount; const result = analyzeCsvImport(parseCsvText(`${headers.join(";")}\r\n${row.join(";")}`), mapping, []); if (!result.groups[0].importable || result.groups[0].project.payments[0].inputMode !== item.expected) throw new Error(`Не определён режим платежа ${JSON.stringify(item)}`); }
+  const inconsistent = [...base]; inconsistent[31] = "50"; inconsistent[32] = "60000"; const inconsistentResult = analyzeCsvImport(parseCsvText(`${headers.join(";")}\r\n${inconsistent.join(";")}`), mapping, []); if (!inconsistentResult.groups[0].errors.some((item) => item.message.includes("не согласованы"))) throw new Error("Несогласованные процент и сумма не заблокированы"); checks.push("csv:all-payment-modes-consistency");
+  const roundTripSource = { tkpNumber: "ТКП-2042-777", taxRegion: "RUSSIA", managerName: "Мария Импорт", customerName: "ООО Заказчик RoundTrip", customerTaxId: "6600000777", customerContactPerson: "Елена", customerPhone: "+7 900 000-07-77", customerEmail: "roundtrip@example.test", status: "Переговоры", description: "Тест; с разделителем", salesDirection: "Инжиниринг", organizationName: "ООО Организация RoundTrip", probability: 50, revisionNumber: 2, requestReceivedDate: "2042-01-01", initialProposalSentDate: "2042-01-02", lastProposalRevisionDate: "2042-01-03", plannedContractDate: "2042-02-01", plannedShipmentDate: "2042-03-01", plannedDocumentsCloseDate: "2042-04-01", currency: "EUR", exchangeRateHundredths: 9250, exchangeRateDate: "2042-01-05", exchangeRateEffectiveDate: "2042-01-03", contractAmountNetMinor: 10000000, marginBasisPoints: 1250, payments: [{ order: 1, title: "Аванс", comment: "Первая часть", plannedDate: "2042-02-01", inputMode: "PERCENT", percentBasisPoints: 5000, amountMinor: 6100000 }, { order: 2, title: "Финал", comment: "После поставки", plannedDate: "2042-03-01", inputMode: "AMOUNT", percentBasisPoints: 5000, amountMinor: 6100000 }] };
+  const roundTrip = parseCsvText(projectsToCsv([roundTripSource])); const roundTripMapping = autoMapCsvHeaders(roundTrip.headers); const roundTripAnalysis = analyzeCsvImport(roundTrip, roundTripMapping, []); const roundTripProject = roundTripAnalysis.groups[0]?.project; if (roundTrip.rows.length !== 2 || roundTrip.rows[0].values["Краткое описание"] !== "Тест; с разделителем" || !roundTripAnalysis.groups[0]?.importable || roundTripProject.customerTaxId !== roundTripSource.customerTaxId || roundTripProject.currency !== "EUR" || roundTripProject.exchangeRateDate !== roundTripSource.exchangeRateDate || roundTripProject.exchangeRateEffectiveDate !== roundTripSource.exchangeRateEffectiveDate || roundTripProject.contractAmountNetMinor !== roundTripSource.contractAmountNetMinor || roundTripProject.payments.length !== 2 || roundTripProject.payments[1].inputMode !== "AMOUNT") throw new Error("CSV-экспорт не проходит полный повторный разбор"); checks.push("csv:export-roundtrip-all-fields-bom-quotes");
 
   const db = await initDatabase(); const before = await getDatabaseSummary();
   try {

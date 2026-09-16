@@ -8,6 +8,7 @@ import {
   TAX_REGIONS,
   buildFinancialForecast,
   calculateProjectFinancials,
+  createId,
   distributePaymentRemainder,
   formatFixed,
   formatInteger,
@@ -28,13 +29,13 @@ import {
   projectStatusTone,
   switchPaymentMode,
   validateFinancialProject,
-} from "./calc.js?v=9.6";
-import { TIMELINE_EVENT_TYPES, buildTimelineData, timelineMarkup } from "./timeline.js?v=9.6";
+} from "./calc.js?v=10.4";
+import { TIMELINE_EVENT_TYPES, buildTimelineData, timelineMarkup } from "./timeline.js?v=10.4";
 import {
   CSV_FIELDS, analyzeCsvImport, autoMapCsvHeaders, buildPrintReport, csvTemplate,
   downloadJsonBackup, downloadText, exportXlsxWorkbook, financialSummaryToCsv, loadChartLibrary,
   parseBackupJson, parseCsvText, projectsToCsv,
-} from "./import-export.js?v=9.6";
+} from "./import-export.js?v=10.4";
 import {
   CALCULATOR_CURRENCIES,
   CALCULATOR_VAT_RATES,
@@ -43,7 +44,7 @@ import {
   formatAmountInput,
   netToGrossMinor,
   parseAmountInput,
-} from "./calculator.js?v=9.6";
+} from "./calculator.js?v=10.4";
 
 const ICONS_URL = "https://unpkg.com/lucide@1.27.0/dist/umd/lucide.min.js";
 const THEME_KEY = "tkp-planner:theme";
@@ -251,7 +252,7 @@ function dealCalculatorMarkup(project = null) {
     : "";
   return `<section class="deal-calculator"><header class="calculator-module-header"><span>${icon("calculator")}</span><div><h2>Калькулятор сделки: Скидка и Премия</h2><p>Все вводимые суммы должны включать НДС.</p></div></header>${source}<form class="calculator-layout" data-deal-calculator-form novalidate>
     <div class="calculator-input-column"><article class="calculator-card calculator-input-card"><header class="calculator-section-heading"><h3>Ввод данных</h3></header>
-      <div class="calculator-field-grid three-columns"><label class="form-field"><span>Валюта</span><select name="currency">${CALCULATOR_CURRENCIES.map((currency) => `<option ${currency === state.currency ? "selected" : ""}>${currency}</option>`).join("")}</select></label><label class="form-field"><span>Дата курса</span><input name="rateDate" type="date" value="${state.rateDate}"></label><label class="form-field"><span>Курс к RUB</span><div class="input-suffix"><input name="exchangeRate" inputmode="decimal" value="${escapeHtml(formatFixed(state.exchangeRateTenThousandths, 4).replace(".", ","))}" ${state.currency === "RUB" ? "readonly" : ""}><span>RUB</span></div></label></div>
+      <div class="calculator-field-grid three-columns"><label class="form-field"><span>Валюта</span><select name="currency">${CALCULATOR_CURRENCIES.map((currency) => `<option ${currency === state.currency ? "selected" : ""}>${currency}</option>`).join("")}</select></label><label class="form-field"><span>Дата курса</span><input name="rateDate" type="date" max="${localIsoDate()}" value="${state.rateDate}"></label><label class="form-field"><span>Курс к RUB</span><div class="input-suffix"><input name="exchangeRate" inputmode="decimal" value="${escapeHtml(formatFixed(state.exchangeRateTenThousandths, 4).replace(".", ","))}" ${state.currency === "RUB" ? "readonly" : ""}><span>RUB</span></div></label></div>
       <div class="calculator-rate-row"><span data-calculator-rate-status>${state.currency === "RUB" ? "Для рубля курс равен 1,0000" : state.exchangeRateTenThousandths ? "Используется курс из карточки проекта" : "Введите курс вручную или загрузите курс ЦБ"}</span><button class="text-button" data-load-cbr-rate type="button" ${state.currency === "RUB" ? "disabled" : ""}>${icon("refresh-cw")}Получить курс ЦБ</button></div>
       <div class="calculator-divider"></div><div class="calculator-field-grid two-columns"><label class="form-field"><span>Базовая цена с НДС</span><div class="input-suffix"><input class="amount-input" name="baseGross" inputmode="decimal" value="${calculatorAmountValue(state.baseGrossMinor)}" placeholder="0,00"><span data-calculator-currency>${state.currency}</span></div></label><label class="form-field"><span>НДС выручки</span><select name="salesVat">${vatOptions(state.salesVatBasisPoints)}</select></label><label class="form-field"><span>Себестоимость оборудования с НДС</span><div class="input-suffix"><input class="amount-input" name="costGross" inputmode="decimal" value="${calculatorAmountValue(state.costGrossMinor)}" placeholder="0,00"><span data-calculator-currency>${state.currency}</span></div></label><label class="form-field"><span>НДС затрат</span><select name="costVat">${vatOptions(state.costVatBasisPoints)}</select></label></div>
       <div class="calculator-field-grid cost-extras-grid"><label class="form-field"><span>ВЭД</span><div class="input-suffix"><input name="foreignTradePercent" inputmode="decimal" value="${calculatorPercentValue(state.foreignTradeBasisPoints)}"><span>%</span></div></label><label class="form-field"><span>Доставка</span><div class="input-suffix"><input class="amount-input" name="deliveryGross" inputmode="decimal" value="${calculatorAmountValue(state.deliveryGrossMinor)}" placeholder="0,00"><span data-calculator-currency>${state.currency}</span></div></label><label class="form-field"><span>Монтаж</span><div class="input-suffix"><input class="amount-input" name="installationGross" inputmode="decimal" value="${calculatorAmountValue(state.installationGrossMinor)}" placeholder="0,00"><span data-calculator-currency>${state.currency}</span></div></label></div>
@@ -353,7 +354,9 @@ async function loadCalculatorRate(form) {
   try {
     const result = await fetchCbrRate(currency, form.elements.rateDate.value || localIsoDate());
     form.elements.exchangeRate.value = formatFixed(result.rateTenThousandths, 4).replace(".", ",");
-    status.textContent = `Курс ЦБ на ${formatDate(form.elements.rateDate.value || localIsoDate())} загружен`;
+    status.textContent = result.isFallback
+      ? `На ${formatDate(result.requestedDate)} новый курс не устанавливался. Используется курс, действующий с ${formatDate(result.effectiveDate)}.`
+      : `Курс ЦБ на ${formatDate(result.effectiveDate)} загружен`;
     renderDealCalculator(form);
   } catch (error) {
     status.textContent = `${error.message}. Курс можно ввести вручную.`;
@@ -428,7 +431,7 @@ async function openFinancialDetail(type, month = "") {
   let details; if (type === "active") details = context.projects.filter(isActiveProject).map((project) => ({ projectId: project.id, date: project.plannedContractDate, amountMinor: project.contractAmountNetMinor, rubMinor: project.contractAmountNetRubMinor, currency: project.currency, project })); else details = forecast.details[type] ?? [];
   if (month) details = details.filter((item) => item.date?.startsWith(month));
   const total = details.reduce((sum, item) => sum + (Number(item.rubMinor) || 0), 0); const root = ensureOverlayRoot(); const modal = document.createElement("div"); modal.className = "modal-backdrop";
-  const titleId = `finance-detail-title-${crypto.randomUUID()}`;
+  const titleId = `finance-detail-title-${createId()}`;
   modal.innerHTML = `<section class="form-dialog finance-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1"><header class="dialog-header"><div><p class="eyebrow">Расшифровка ${month ? `· ${month}` : ""}</p><h2 id="${titleId}">${escapeHtml(labels[type] ?? "Финансовый показатель")}</h2><span>${details.length} записей · ${formatRubMinor(total)}</span></div><button class="icon-button" data-close-modal type="button" aria-label="Закрыть">${icon("x")}</button></header><div class="finance-detail-body">${detailRowsMarkup(type, details)}</div></section>`;
   let close = () => modal.remove();
   modal.addEventListener("click", async (event) => { const open = event.target.closest("[data-detail-open-project]"); if (open) { close(); await openProjectDrawer(open.dataset.detailOpenProject); } else if (event.target.closest("[data-close-modal]") || event.target === modal) close(); }); root.append(modal); close = manageModalFocus(modal, { onEscape: () => close(), initialFocus: () => modal.querySelector("[data-close-modal]") }); await refreshIcons();
@@ -436,7 +439,7 @@ async function openFinancialDetail(type, month = "") {
 
 async function openTimelineDateModal(marker) {
   const project = await actions.getProject(marker.dataset.timelineProject); const config = TIMELINE_EVENT_TYPES[marker.dataset.timelineType]; const root = ensureOverlayRoot(); const modal = document.createElement("div"); modal.className = "modal-backdrop";
-  const titleId = `timeline-date-title-${crypto.randomUUID()}`;
+  const titleId = `timeline-date-title-${createId()}`;
   modal.innerHTML = `<section class="form-dialog compact-dialog" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1"><header class="dialog-header"><div><p class="eyebrow">${escapeHtml(project.tkpNumber)}</p><h2 id="${titleId}">${escapeHtml(config.label)}</h2></div><button class="icon-button" data-close-modal type="button" aria-label="Закрыть">${icon("x")}</button></header><form><label class="form-field"><span>Новая плановая дата</span><input name="plannedDate" type="date" value="${marker.dataset.timelineDate}" required></label><div class="dialog-actions"><button class="secondary-button" data-open-timeline-project type="button">Открыть проект</button><button class="primary-button" type="submit">Сохранить дату</button></div></form></section>`;
   let close = () => modal.remove(); modal.addEventListener("click", async (event) => { if (event.target.closest("[data-close-modal]") || event.target === modal) close(); if (event.target.closest("[data-open-timeline-project]")) { close(); await openProjectDrawer(project.id); } });
   modal.querySelector("form").addEventListener("submit", async (event) => { event.preventDefault(); const date = event.currentTarget.elements.plannedDate.value; if (!date) return; await actions.updateProjectEventDate(project.id, marker.dataset.timelineType, marker.dataset.timelinePayment, date); close(); showToast("Дата перенесена", `${config.label}: ${formatDate(date)}`); await renderRoute("timeline"); }); root.append(modal); close = manageModalFocus(modal, { onEscape: () => close(), initialFocus: () => modal.querySelector("input") }); await refreshIcons();
@@ -511,14 +514,25 @@ function optionList(records, selected) { return `<option value="">Все</option
 
 function filtersMarkup(context) {
   const f = projectWorkspace.filters;
-  return `<section class="project-filter-panel ${projectWorkspace.filtersOpen ? "is-open" : ""}" ${projectWorkspace.filtersOpen ? "" : "hidden"}><div class="filter-grid"><label class="compact-field"><span>Руководитель</span><select data-project-filter="managerId">${optionList(context.managers, f.managerId)}</select></label><label class="compact-field"><span>Заказчик</span><select data-project-filter="customerId">${optionList(context.customers, f.customerId)}</select></label><label class="compact-field"><span>Организация</span><select data-project-filter="organizationId">${optionList(context.organizations, f.organizationId)}</select></label><label class="compact-field"><span>Направление</span><select data-project-filter="salesDirection"><option value="">Все</option>${SALES_DIRECTIONS.map((value) => `<option ${f.salesDirection === value ? "selected" : ""}>${value}</option>`).join("")}</select></label><label class="compact-field"><span>Вероятность</span><select data-project-filter="probability"><option value="">Все</option>${PROBABILITIES.map((value) => `<option value="${value}" ${Number(f.probability) === value ? "selected" : ""}>${value}%</option>`).join("")}</select></label><label class="compact-field"><span>Валюта</span><select data-project-filter="currency"><option value="">Все</option>${CURRENCIES.map((value) => `<option ${f.currency === value ? "selected" : ""}>${value}</option>`).join("")}</select></label>
+  return `<section class="project-filter-panel ${projectWorkspace.filtersOpen ? "is-open" : ""}" ${projectWorkspace.filtersOpen ? "" : "hidden"}><header class="mobile-panel-header"><div><strong>Фильтры проектов</strong><span>Изменения применяются автоматически</span></div><button class="icon-button" data-toggle-filters type="button" aria-label="Закрыть фильтры">${icon("x")}</button></header><div class="filter-grid"><label class="compact-field"><span>Руководитель</span><select data-project-filter="managerId">${optionList(context.managers, f.managerId)}</select></label><label class="compact-field"><span>Заказчик</span><select data-project-filter="customerId">${optionList(context.customers, f.customerId)}</select></label><label class="compact-field"><span>Организация</span><select data-project-filter="organizationId">${optionList(context.organizations, f.organizationId)}</select></label><label class="compact-field"><span>Направление</span><select data-project-filter="salesDirection"><option value="">Все</option>${SALES_DIRECTIONS.map((value) => `<option ${f.salesDirection === value ? "selected" : ""}>${value}</option>`).join("")}</select></label><label class="compact-field"><span>Вероятность</span><select data-project-filter="probability"><option value="">Все</option>${PROBABILITIES.map((value) => `<option value="${value}" ${Number(f.probability) === value ? "selected" : ""}>${value}%</option>`).join("")}</select></label><label class="compact-field"><span>Валюта</span><select data-project-filter="currency"><option value="">Все</option>${CURRENCIES.map((value) => `<option ${f.currency === value ? "selected" : ""}>${value}</option>`).join("")}</select></label>
   <label class="compact-field status-filter"><span>Статусы — можно выбрать несколько</span><select data-project-filter="statuses" multiple size="4">${PROJECT_STATUSES.map((value) => `<option ${f.statuses.includes(value) ? "selected" : ""}>${value}</option>`).join("")}</select></label><div class="date-filter-group"><span>Договор, план</span><input data-project-filter="contractFrom" type="date" value="${f.contractFrom}" aria-label="Договор с даты"><input data-project-filter="contractTo" type="date" value="${f.contractTo}" aria-label="Договор по дату"></div><div class="date-filter-group"><span>Закрытие документов</span><input data-project-filter="documentsFrom" type="date" value="${f.documentsFrom}" aria-label="Закрытие документов с даты"><input data-project-filter="documentsTo" type="date" value="${f.documentsTo}" aria-label="Закрытие документов по дату"></div></div>
-  <div class="filter-switches"><label><input data-project-filter="hasWarnings" type="checkbox" ${f.hasWarnings ? "checked" : ""}> Есть предупреждения</label><label><input data-project-filter="incompletePayments" type="checkbox" ${f.incompletePayments ? "checked" : ""}> Неполный график</label><label><input data-project-filter="hasEvents" type="checkbox" ${f.hasEvents ? "checked" : ""}> События в периоде</label><input data-project-filter="eventFrom" type="date" value="${f.eventFrom}" aria-label="События с даты"><input data-project-filter="eventTo" type="date" value="${f.eventTo}" aria-label="События по дату"></div><footer class="filter-panel-footer"><span>Фильтры применяются автоматически после выбора.</span><button class="secondary-button" data-toggle-filters type="button">Готово — показать проекты</button></footer></section>`;
+  <div class="filter-switches"><label><input data-project-filter="hasWarnings" type="checkbox" ${f.hasWarnings ? "checked" : ""}> Есть предупреждения</label><label><input data-project-filter="incompletePayments" type="checkbox" ${f.incompletePayments ? "checked" : ""}> Неполный график</label><label><input data-project-filter="hasEvents" type="checkbox" ${f.hasEvents ? "checked" : ""}> События в периоде</label><input data-project-filter="eventFrom" type="date" value="${f.eventFrom}" aria-label="События с даты"><input data-project-filter="eventTo" type="date" value="${f.eventTo}" aria-label="События по дату"></div><footer class="filter-panel-footer"><span>Фильтры применяются автоматически после выбора.</span><div><button class="text-button" data-reset-filters type="button">Сбросить</button><button class="secondary-button" data-toggle-filters type="button">Готово — показать проекты</button></div></footer></section>`;
 }
 
 function columnsMarkup() {
   const ordered = projectWorkspace.columnOrder.map((key) => ALL_PROJECT_COLUMNS.find((item) => item[0] === key)).filter(Boolean);
-  return `<section class="column-settings ${projectWorkspace.columnsOpen ? "is-open" : ""}" ${projectWorkspace.columnsOpen ? "" : "hidden"}><header><div><strong>Колонки таблицы</strong><span>Выберите видимость и порядок</span></div><label>Закрепить первых <select data-pinned-count>${[0, 1, 2, 3].map((value) => `<option value="${value}" ${projectWorkspace.pinnedCount === value ? "selected" : ""}>${value}</option>`).join("")}</select></label></header><div class="column-list">${ordered.map(([key, label], index) => `<div><label><input data-column-visible="${key}" type="checkbox" ${projectWorkspace.visibleColumns.includes(key) ? "checked" : ""}> ${label}</label><span><button class="icon-button" data-move-column="up" data-column-key="${key}" type="button" aria-label="Поднять колонку" ${index === 0 ? "disabled" : ""}>${icon("arrow-up")}</button><button class="icon-button" data-move-column="down" data-column-key="${key}" type="button" aria-label="Опустить колонку" ${index === ordered.length - 1 ? "disabled" : ""}>${icon("arrow-down")}</button></span></div>`).join("")}</div></section>`;
+  return `<section class="column-settings ${projectWorkspace.columnsOpen ? "is-open" : ""}" ${projectWorkspace.columnsOpen ? "" : "hidden"}><header><div><strong>Колонки таблицы</strong><span>Выберите видимость и порядок</span></div><label>Закрепить первых <select data-pinned-count>${[0, 1, 2, 3].map((value) => `<option value="${value}" ${projectWorkspace.pinnedCount === value ? "selected" : ""}>${value}</option>`).join("")}</select></label></header><div class="column-list">${ordered.map(([key, label], index) => `<div><label><input data-column-visible="${key}" type="checkbox" ${projectWorkspace.visibleColumns.includes(key) ? "checked" : ""}> ${label}</label><span><button class="icon-button" data-move-column="up" data-column-key="${key}" type="button" aria-label="Поднять колонку" ${index === 0 ? "disabled" : ""}>${icon("arrow-up")}</button><button class="icon-button" data-move-column="down" data-column-key="${key}" type="button" aria-label="Опустить колонку" ${index === ordered.length - 1 ? "disabled" : ""}>${icon("arrow-down")}</button></span></div>`).join("")}</div><footer class="column-panel-footer"><span>Настройки применяются сразу.</span><button class="secondary-button" data-toggle-columns type="button">Готово — показать проекты</button></footer></section>`;
+}
+
+function mobileProjectCard(project) {
+  const amount = project.contractAmountNetMinor === null || project.contractAmountNetMinor === undefined ? "—" : formatMoneyMinor(project.contractAmountNetMinor, project.currency);
+  const nextDate = project.nextEvent?.date || project.plannedContractDate || project.plannedShipmentDate;
+  const nextLabel = project.nextEvent?.label || (project.plannedContractDate ? "Договор, план" : project.plannedShipmentDate ? "Отгрузка, план" : "Ближайшая дата");
+  return `<article class="mobile-project-card ${project.warningCount ? "has-warning" : ""}">
+    <header><button class="mobile-project-title" data-edit-project="${project.id}" type="button"><strong>${escapeHtml(project.tkpNumber || "Черновик без номера")}</strong><span>${escapeHtml(project.customerName || "Заказчик не указан")}</span></button><details class="row-menu mobile-row-menu"><summary aria-label="Действия с проектом">${icon("ellipsis")}</summary><div><button data-edit-project="${project.id}" type="button">Открыть</button><button data-copy-project="${project.id}" type="button">Копировать</button><button data-archive-project="${project.id}" type="button">${project.isArchived ? "Разархивировать" : "Архивировать"}</button><button data-delete-project="${project.id}" type="button">Удалить</button></div></details></header>
+    <button class="mobile-project-body" data-edit-project="${project.id}" type="button"><span class="mobile-project-description">${escapeHtml(project.description || "Описание не заполнено")}</span><span class="mobile-project-organization">${escapeHtml(project.organizationName || project.managerName || "Организация не указана")}</span><span class="status-badge" data-tone="${projectStatusTone(project.status)}">${escapeHtml(project.status || "Черновик")}</span><span class="mobile-project-probability">${project.probability ?? 0}%</span></button>
+    <footer><div><span>Сумма без НДС</span><strong>${amount}</strong></div><div><span>${escapeHtml(nextLabel)}</span><strong>${formatDate(nextDate)}</strong></div>${project.warningCount ? `<button class="warning-indicator" data-show-project-warnings="${project.id}" type="button">${icon("triangle-alert")}<span>${project.warningCount}</span></button>` : ""}</footer>
+  </article>`;
 }
 
 async function projectsMarkup() {
@@ -529,12 +543,13 @@ async function projectsMarkup() {
   let pinnedLeft = 0; const pinned = new Map(); visible.slice(0, projectWorkspace.pinnedCount).forEach((key) => { pinned.set(key, pinnedLeft); pinnedLeft += widths.get(key) ?? 150; });
   const headers = visible.map((key) => { const column = ALL_PROJECT_COLUMNS.find((item) => item[0] === key); const active = projectWorkspace.sort.field === key; return `<th class="${pinned.has(key) ? "is-pinned" : ""}" style="min-width:${column[2]}px;${pinned.has(key) ? `left:${pinned.get(key)}px` : ""}"><button data-sort-column="${key}" type="button">${column[1]}${active ? icon(projectWorkspace.sort.direction === "asc" ? "arrow-up" : "arrow-down") : ""}</button></th>`; }).join("");
   const rows = pageProjects.map((project) => `<tr data-project-row="${project.id}" class="${project.warningCount ? "has-warning" : ""}">${visible.map((key) => `<td class="${pinned.has(key) ? "is-pinned" : ""}" style="${pinned.has(key) ? `left:${pinned.get(key)}px` : ""}">${projectCell(project, key)}</td>`).join("")}<td class="row-menu-cell"><details class="row-menu"><summary aria-label="Действия с проектом">${icon("ellipsis")}</summary><div><button data-edit-project="${project.id}" type="button">Открыть</button><button data-copy-project="${project.id}" type="button">Копировать</button><button data-archive-project="${project.id}" type="button">${project.isArchived ? "Разархивировать" : "Архивировать"}</button><button data-delete-project="${project.id}" type="button">Удалить</button></div></details></td></tr>`).join("");
+  const mobileCards = pageProjects.map(mobileProjectCard).join("");
   const badges = activeFilterLabels(projectWorkspace.filters);
   const presets = PRESET_VIEWS.map((key) => `<button class="view-chip ${projectWorkspace.preset === key && !projectWorkspace.activeSavedViewId ? "is-active" : ""}" data-preset-view="${key}" type="button">${PRESET_LABELS[key]}</button>`).join("");
   return `<section class="project-workspace"><div class="view-strip">${presets}<select data-saved-view-select aria-label="Пользовательские представления"><option value="">Мои представления</option>${context.savedViews.map((view) => `<option value="${view.id}" ${projectWorkspace.activeSavedViewId === view.id ? "selected" : ""}>${escapeHtml(view.name)}</option>`).join("")}</select></div>
   <section class="registry-toolbar"><div><strong>${projectWorkspace.activeSavedViewId ? escapeHtml(context.savedViews.find((view) => view.id === projectWorkspace.activeSavedViewId)?.name ?? "Представление") : PRESET_LABELS[projectWorkspace.preset]}</strong><span>${filtered.projects.length} из ${context.projects.length} · ${filtered.durationMs.toFixed(1)} мс</span></div><div><button class="secondary-button font-size-toggle ${projectWorkspace.compactFont ? "is-active" : ""}" data-toggle-registry-font type="button">${icon("a-large-small")}${projectWorkspace.compactFont ? "Обычный шрифт" : "Меньше шрифт"}</button><button class="secondary-button" data-toggle-filters type="button">${icon("list-filter")}Фильтры${badges.length ? `<b>${badges.length}</b>` : ""}</button><button class="secondary-button" data-toggle-columns type="button">${icon("columns-3")}Колонки</button><button class="secondary-button" data-save-view type="button">Сохранить вид</button>${projectWorkspace.activeSavedViewId ? `<button class="text-button" data-rename-view type="button">Переименовать</button><button class="text-button danger-button" data-delete-view type="button">Удалить вид</button>` : ""}<button class="primary-button" data-new-project type="button">${icon("plus")}Новый проект</button></div></section>
   ${badges.length ? `<div class="filter-badges">${badges.map((label) => `<span>${escapeHtml(label)}</span>`).join("")}<button data-reset-filters type="button">Сбросить всё</button></div>` : ""}${filtersMarkup(context)}${columnsMarkup()}
-  <section class="data-panel registry-panel">${pageProjects.length ? `<div class="table-scroll"><table class="data-table registry-table ${projectWorkspace.compactFont ? "is-compact-font" : ""}"><thead><tr>${headers}<th class="row-menu-cell"><span class="sr-only">Действия</span></th></tr></thead><tbody>${rows}</tbody></table></div>` : inlineEmpty("search-x", context.projects.length ? "Ничего не найдено" : "Проектов пока нет", context.projects.length ? "Измените поиск, фильтры или представление." : "Создайте первый проект или сохраните черновик.", context.projects.length ? `<button class="secondary-button" data-reset-filters type="button">Сбросить фильтры</button>` : `<button class="primary-button" data-new-project type="button">Создать проект</button>`)}</section>
+  <section class="data-panel registry-panel">${pageProjects.length ? `<div class="table-scroll desktop-project-registry"><table class="data-table registry-table ${projectWorkspace.compactFont ? "is-compact-font" : ""}"><thead><tr>${headers}<th class="row-menu-cell"><span class="sr-only">Действия</span></th></tr></thead><tbody>${rows}</tbody></table></div><div class="mobile-project-registry">${mobileCards}</div>` : inlineEmpty("search-x", context.projects.length ? "Ничего не найдено" : "Проектов пока нет", context.projects.length ? "Измените поиск, фильтры или представление." : "Создайте первый проект или сохраните черновик.", context.projects.length ? `<button class="secondary-button" data-reset-filters type="button">Сбросить фильтры</button>` : `<button class="primary-button" data-new-project type="button">Создать проект</button>`)}</section>
   <footer class="registry-pagination"><span>Строки ${filtered.projects.length ? pageStart + 1 : 0}–${Math.min(pageStart + projectWorkspace.pageSize, filtered.projects.length)} из ${filtered.projects.length}</span><div><button class="icon-button" data-page="prev" type="button" ${projectWorkspace.page <= 1 ? "disabled" : ""} aria-label="Предыдущая страница">${icon("chevron-left")}</button><strong>${projectWorkspace.page} / ${pageCount}</strong><button class="icon-button" data-page="next" type="button" ${projectWorkspace.page >= pageCount ? "disabled" : ""} aria-label="Следующая страница">${icon("chevron-right")}</button></div></footer></section>`;
 }
 
@@ -592,10 +607,23 @@ function updateThemeButton() {
 export async function applyTheme(theme, { persist = true } = {}) { document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light"; if (persist) localStorage.setItem(THEME_KEY, currentTheme()); updateThemeButton(); await refreshIcons(); return currentTheme(); }
 export function getTheme() { return currentTheme(); }
 
+function setMobileNavigation(open) {
+  const shell = document.querySelector("#app-shell"); const toggle = document.querySelector("#mobile-menu-toggle");
+  if (!shell || !toggle) return;
+  shell.classList.toggle("is-mobile-nav-open", Boolean(open));
+  toggle.setAttribute("aria-expanded", String(Boolean(open)));
+  toggle.setAttribute("aria-label", open ? "Закрыть меню" : "Открыть меню");
+  document.body.classList.toggle("has-mobile-nav-open", Boolean(open));
+}
+
 function initializeSidebar() {
-  const shell = document.querySelector("#app-shell"); const toggle = document.querySelector("#sidebar-toggle");
+  const shell = document.querySelector("#app-shell"); const toggle = document.querySelector("#sidebar-toggle"); const mobileToggle = document.querySelector("#mobile-menu-toggle"); const backdrop = document.querySelector("#mobile-nav-backdrop");
   const apply = (collapsed) => { shell.classList.toggle("is-sidebar-collapsed", collapsed); toggle.setAttribute("aria-expanded", String(!collapsed)); toggle.setAttribute("aria-label", collapsed ? "Развернуть боковую панель" : "Свернуть боковую панель"); localStorage.setItem(SIDEBAR_KEY, String(collapsed)); };
   apply(localStorage.getItem(SIDEBAR_KEY) === "true"); toggle.addEventListener("click", () => apply(!shell.classList.contains("is-sidebar-collapsed")));
+  mobileToggle?.addEventListener("click", () => setMobileNavigation(!shell.classList.contains("is-mobile-nav-open")));
+  backdrop?.addEventListener("click", () => setMobileNavigation(false));
+  window.addEventListener("keydown", (event) => { if (event.key === "Escape" && shell.classList.contains("is-mobile-nav-open")) setMobileNavigation(false); });
+  window.matchMedia("(min-width: 901px)").addEventListener("change", (event) => { if (event.matches) setMobileNavigation(false); });
 }
 
 function ensureOverlayRoot() {
@@ -632,7 +660,7 @@ function manageModalFocus(container, { onEscape = null, initialFocus = null } = 
 
 function confirmAction({ title, message, confirmLabel = "Подтвердить", tone = "default" }) {
   return new Promise((resolve) => {
-    const root = ensureOverlayRoot(); const dialog = document.createElement("div"); const titleId = `confirm-title-${crypto.randomUUID()}`; dialog.className = "modal-backdrop";
+    const root = ensureOverlayRoot(); const dialog = document.createElement("div"); const titleId = `confirm-title-${createId()}`; dialog.className = "modal-backdrop";
     dialog.innerHTML = `<section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1"><div class="confirm-icon" data-tone="${tone}">${icon(tone === "danger" ? "triangle-alert" : "circle-help")}</div><h2 id="${titleId}">${escapeHtml(title)}</h2><p>${escapeHtml(message)}</p><div class="dialog-actions"><button class="secondary-button" data-confirm="false" type="button">Отмена</button><button class="${tone === "danger" ? "danger-solid-button" : "primary-button"}" data-confirm="true" type="button">${escapeHtml(confirmLabel)}</button></div></section>`;
     let removeDialog = () => dialog.remove(); const finish = (value) => { removeDialog(); resolve(value); };
     dialog.addEventListener("click", (event) => { const button = event.target.closest("[data-confirm]"); if (button) finish(button.dataset.confirm === "true"); else if (event.target === dialog) finish(false); });
@@ -702,7 +730,7 @@ async function openSavedViewModal(view = null) {
 async function showProjectWarnings(projectId) {
   const project = await actions.getProject(projectId); if (!project) return;
   const warnings = getProjectWarnings(project, localIsoDate()); const root = ensureOverlayRoot(); const modal = document.createElement("div"); modal.className = "modal-backdrop modal-over-drawer";
-  const titleId = `warning-dialog-title-${crypto.randomUUID()}`;
+  const titleId = `warning-dialog-title-${createId()}`;
   modal.innerHTML = `<section class="form-dialog compact-dialog warning-dialog" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1"><header class="dialog-header"><div><p class="eyebrow">${escapeHtml(project.tkpNumber || "Черновик без номера")}</p><h2 id="${titleId}">Требует внимания</h2></div><button class="icon-button" data-close-modal type="button" aria-label="Закрыть">${icon("x")}</button></header><div class="warning-detail-list">${warnings.map((warning) => `<div data-level="${warning.level}"><span>${icon(warning.level === "danger" ? "circle-alert" : "clock-3")}</span><p><strong>${escapeHtml(warning.label)}</strong>${warning.event?.date ? `<small>Плановая дата: ${formatDate(warning.event.date)}</small>` : ""}</p></div>`).join("") || `<p>Предупреждений больше нет.</p>`}</div><div class="dialog-actions"><button class="secondary-button" data-close-modal type="button">Закрыть</button><button class="primary-button" data-open-warning-project="${project.id}" type="button">Открыть проект</button></div></section>`;
   let close = () => modal.remove(); modal.addEventListener("click", async (event) => { if (event.target.closest("[data-open-warning-project]")) { close(); await openProjectDrawer(project.id); } else if (event.target.closest("[data-close-modal]") || event.target === modal) close(); });
   root.append(modal); close = manageModalFocus(modal, { onEscape: () => close(), initialFocus: () => modal.querySelector("[data-close-modal]") }); await refreshIcons();
@@ -717,7 +745,7 @@ function directoryFormFields(type, record = {}) {
 async function openDirectoryModal(type, record = null, onSaved = null) {
   const root = ensureOverlayRoot(); const modal = document.createElement("div"); modal.className = "modal-backdrop modal-over-drawer";
   const single = { customers: "заказчика", managers: "руководителя", organizations: "организацию" }[type];
-  const titleId = `directory-dialog-title-${crypto.randomUUID()}`;
+  const titleId = `directory-dialog-title-${createId()}`;
   modal.innerHTML = `<section class="form-dialog" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1"><header class="dialog-header"><div><p class="eyebrow">Справочник</p><h2 id="${titleId}">${record ? "Изменить" : "Добавить"} ${single}</h2></div><button class="icon-button" data-close-modal type="button" aria-label="Закрыть">${icon("x")}</button></header><form id="directory-form" novalidate>${directoryFormFields(type, record || {})}<label class="switch-label form-switch"><input name="isActive" type="checkbox" ${record?.isActive === false ? "" : "checked"}><span>Активная запись</span></label><div class="dialog-actions"><button class="secondary-button" data-close-modal type="button">Отмена</button><button class="primary-button" type="submit">Сохранить</button></div></form></section>`;
   let close = () => modal.remove();
   modal.addEventListener("click", (event) => { if (event.target.closest("[data-close-modal]") || event.target === modal) close(); });
@@ -739,13 +767,26 @@ function searchSelect(label, name, type, records, selected) {
   return `<div class="lookup-field"><div class="field-label"><span>${label} <em>*</em></span><button class="inline-add" data-quick-add="${type}" type="button">+ Добавить</button></div><input class="lookup-search" data-filter-select="${name}" type="search" placeholder="Быстрый поиск"><select name="${name}" required>${selectOptions(records, selected)}</select><small data-error-for="${name}"></small></div>`;
 }
 
+function projectRateStatusText({ currency, requestedDate, effectiveDate, hasRate }) {
+  if (currency === "RUB") return "Для рубля курс всегда равен 1,00";
+  if (requestedDate && effectiveDate && hasRate) return requestedDate === effectiveDate
+    ? `Курс ЦБ на ${formatDate(effectiveDate)} загружен`
+    : `На ${formatDate(requestedDate)} новый курс не устанавливался. Используется курс, действующий с ${formatDate(effectiveDate)}.`;
+  if (hasRate && !requestedDate) return "Сохранённый курс без даты. Выберите дату, чтобы обновить его по данным ЦБ.";
+  return "Выберите дату — курс ЦБ загрузится автоматически";
+}
+
 function financialSectionMarkup(project = {}) {
   project ??= {};
   const currency = CURRENCIES.includes(project.currency) ? project.currency : "RUB";
   const rate = currency === "RUB" ? 100 : project.exchangeRateHundredths;
+  const requestedRateDate = currency === "RUB" ? "" : project.exchangeRateDate ?? "";
+  const effectiveRateDate = currency === "RUB" ? "" : project.exchangeRateEffectiveDate ?? "";
+  const rateStatus = projectRateStatusText({ currency, requestedDate: requestedRateDate, effectiveDate: effectiveRateDate, hasRate: Number(rate) > 0 });
   return `<div class="finance-intro"><div><strong>Параметры договора</strong><p>Суммы хранятся точно до копейки или цента.</p></div><div class="finance-intro-actions"><span class="calculation-badge">Автоматический расчёт</span><button class="secondary-button" data-open-deal-calculator type="button">${icon("calculator")}Калькулятор маржи/скидки</button></div></div>
     <fieldset class="segment-field"><legend>Валюта проекта <em>*</em></legend><div class="segmented currency-segments">${CURRENCIES.map((value) => `<label><input type="radio" name="currency" value="${value}" ${currency === value ? "checked" : ""}><span>${value}<small>${currencyDisplayName(value)}</small></span></label>`).join("")}</div><small data-error-for="currency"></small></fieldset>
-    <div class="form-grid two-columns"><label class="form-field"><span>Курс к RUB <em>*</em></span><div class="input-suffix"><input name="exchangeRate" inputmode="decimal" value="${escapeHtml(formatFixed(rate))}" ${currency === "RUB" ? "readonly" : ""}><span>RUB</span></div><small>${currency === "RUB" ? "Для рубля курс всегда равен 1,00" : "Введите курс для этого проекта"}</small><small data-error-for="exchangeRate"></small></label><label class="form-field"><span>Сумма договора без НДС <em>*</em></span><div class="input-suffix"><input name="contractAmountNetMinor" inputmode="decimal" value="${escapeHtml(formatFixed(project.contractAmountNetMinor))}"><span data-currency-label>${currency}</span></div><small data-error-for="contractAmountNetMinor"></small></label></div>
+    <div class="form-grid three-columns"><label class="form-field"><span>Дата курса</span><input name="exchangeRateDate" type="date" max="${localIsoDate()}" value="${escapeHtml(requestedRateDate)}" data-effective-date="${escapeHtml(effectiveRateDate)}" ${currency === "RUB" ? "disabled" : ""}></label><label class="form-field"><span>Курс к RUB <em>*</em></span><div class="input-suffix"><input name="exchangeRate" inputmode="decimal" value="${escapeHtml(formatFixed(rate))}" readonly><span>RUB</span></div><small data-error-for="exchangeRate"></small></label><label class="form-field"><span>Сумма договора без НДС <em>*</em></span><div class="input-suffix"><input name="contractAmountNetMinor" inputmode="decimal" value="${escapeHtml(formatFixed(project.contractAmountNetMinor))}"><span data-currency-label>${currency}</span></div><small data-error-for="contractAmountNetMinor"></small></label></div>
+    <div class="project-rate-row"><small data-project-rate-status>${escapeHtml(rateStatus)}</small><button class="text-button" data-load-project-rate type="button" ${currency === "RUB" ? "disabled" : ""}>${icon("refresh-cw")}Получить курс ЦБ</button></div>
     <div class="form-grid two-columns"><label class="form-field"><span>Ставка НДС</span><div class="readonly-value"><strong data-finance-value="vat">22,00%</strong><small>Определяется регионом проекта</small></div></label><label class="form-field"><span>Сумма договора с НДС</span><div class="readonly-value"><strong data-finance-value="gross">—</strong><small>База графика платежей</small></div></label></div>
     <div class="form-grid two-columns"><label class="form-field"><span>Планируемая маржа <em>*</em></span><div class="input-suffix"><input name="marginBasisPoints" inputmode="decimal" value="${escapeHtml(formatFixed(project.marginBasisPoints))}"><span>%</span></div><small data-error-for="marginBasisPoints"></small></label><label class="form-field"><span>Планируемая прибыль без НДС</span><div class="readonly-value"><strong data-finance-value="profit">—</strong><small>Сумма без НДС × маржа</small></div></label></div>
     <div class="rub-equivalents"><div><span>Без НДС в RUB</span><strong data-finance-value="net-rub">—</strong></div><div><span>С НДС в RUB</span><strong data-finance-value="gross-rub">—</strong></div><div><span>Прибыль в RUB</span><strong data-finance-value="profit-rub">—</strong></div></div>`;
@@ -790,6 +831,8 @@ function projectDataFromForm(form) {
   data.id ||= undefined; data.probability = Number(data.probability); data.revisionNumber = Number(data.revisionNumber || 1);
   data.exchangeRateHundredths = data.currency === "RUB" ? 100 : parseFixed(data.exchangeRate);
   data.exchangeRate = data.exchangeRateHundredths === null ? null : data.exchangeRateHundredths / 100;
+  data.exchangeRateEffectiveDate = form.elements.exchangeRateDate?.dataset.effectiveDate || data.exchangeRateEffectiveDate || "";
+  if (data.currency === "RUB") { data.exchangeRateDate = ""; data.exchangeRateEffectiveDate = ""; }
   data.contractAmountNetMinor = parseFixed(data.contractAmountNetMinor);
   data.marginBasisPoints = parseFixed(data.marginBasisPoints);
   data.marginPercent = data.marginBasisPoints === null ? null : data.marginBasisPoints / 100;
@@ -825,16 +868,55 @@ function renderPayments(form) {
 function setText(form, selector, value) { const element = form.querySelector(selector); if (element) element.textContent = value; }
 const formatPercentDisplay = (basisPoints) => `${formatFixed(basisPoints).replace(".", ",")}%`;
 
-function refreshFinancialUi(form) {
-  const selectedCurrency = form.elements.currency?.value ?? "RUB";
-  const rateInput = form.elements.exchangeRate;
-  const previousCurrency = form.dataset.lastCurrency ?? selectedCurrency;
-  if (selectedCurrency === "RUB") { rateInput.value = "1.00"; rateInput.readOnly = true; }
-  else {
-    rateInput.readOnly = false;
-    if (previousCurrency === "RUB" && rateInput.value === "1.00") rateInput.value = "";
+function syncProjectRateControls(form, { currencyChanged = false } = {}) {
+  const currency = form.elements.currency?.value ?? "RUB";
+  const rate = form.elements.exchangeRate;
+  const requestedDate = form.elements.exchangeRateDate;
+  const button = form.querySelector("[data-load-project-rate]");
+  const status = form.querySelector("[data-project-rate-status]");
+  const previousCurrency = form.dataset.lastCurrency ?? currency;
+  rate.readOnly = true;
+  if (currency === "RUB") {
+    rate.value = "1.00"; requestedDate.value = ""; requestedDate.dataset.effectiveDate = "";
+    requestedDate.disabled = true; button.disabled = true;
+  } else {
+    requestedDate.disabled = false; button.disabled = false;
+    if (currencyChanged && previousCurrency !== currency) { rate.value = ""; requestedDate.dataset.effectiveDate = ""; }
   }
-  form.dataset.lastCurrency = selectedCurrency;
+  const actualDate = requestedDate.dataset.effectiveDate || "";
+  status.textContent = projectRateStatusText({ currency, requestedDate: requestedDate.value, effectiveDate: actualDate, hasRate: (parseFixed(rate.value) ?? 0) > 0 });
+  form.dataset.lastCurrency = currency;
+}
+
+async function loadProjectRate(form, { clearCurrent = false } = {}) {
+  const currency = form.elements.currency.value;
+  if (currency === "RUB") { syncProjectRateControls(form); return; }
+  const requestedDate = form.elements.exchangeRateDate;
+  const rate = form.elements.exchangeRate;
+  const button = form.querySelector("[data-load-project-rate]");
+  const status = form.querySelector("[data-project-rate-status]");
+  if (!requestedDate.value) requestedDate.value = localIsoDate();
+  if (clearCurrent) { rate.value = ""; requestedDate.dataset.effectiveDate = ""; }
+  button.disabled = true; status.textContent = "Загружаем курс ЦБ…";
+  let failureMessage = "";
+  try {
+    const result = await fetchCbrRate(currency, requestedDate.value);
+    rate.value = formatFixed(Math.round(result.rateTenThousandths / 100));
+    requestedDate.dataset.effectiveDate = result.effectiveDate;
+    status.textContent = projectRateStatusText({ currency, requestedDate: result.requestedDate, effectiveDate: result.effectiveDate, hasRate: true });
+    drawerDirty = true;
+  } catch (error) {
+    rate.value = ""; requestedDate.dataset.effectiveDate = "";
+    failureMessage = `${error.message}. Проверьте подключение и повторите загрузку.`;
+  } finally {
+    button.disabled = false;
+    refreshFinancialUi(form);
+    if (failureMessage) status.textContent = failureMessage;
+  }
+}
+
+function refreshFinancialUi(form) {
+  syncProjectRateControls(form);
   const { data, financials } = currentFinancialState(form);
   form.querySelectorAll("[data-currency-label]").forEach((element) => element.textContent = data.currency);
   setText(form, '[data-finance-value="vat"]', formatPercentDisplay(Math.round(financials.vatRate * 100)));
@@ -890,15 +972,23 @@ async function openProjectDrawer(projectId = null) {
   form.addEventListener("input", (event) => {
     drawerDirty = true; updateDateWarning(form);
     if (event.target.dataset.paymentField) updatePaymentFromControl(form, event.target);
-    else if (["currency", "taxRegion", "exchangeRate", "contractAmountNetMinor", "marginBasisPoints"].includes(event.target.name)) refreshFinancialUi(form);
+    else if (["taxRegion", "contractAmountNetMinor", "marginBasisPoints"].includes(event.target.name)) refreshFinancialUi(form);
+  });
+  form.addEventListener("change", async (event) => {
+    if (event.target.name === "currency") {
+      syncProjectRateControls(form, { currencyChanged: true });
+      refreshFinancialUi(form);
+      if (event.target.value !== "RUB") await loadProjectRate(form, { clearCurrent: true });
+    } else if (event.target.name === "exchangeRateDate") await loadProjectRate(form, { clearCurrent: true });
   });
   form.addEventListener("click", async (event) => {
     const tab = event.target.closest("[data-form-tab]"); if (tab) activateFormTab(form, tab.dataset.formTab);
+    if (event.target.closest("[data-load-project-rate]")) { await loadProjectRate(form); return; }
     if (event.target.closest("[data-open-deal-calculator]")) { await openDealCalculatorModal({ ...projectDataFromForm(form), tkpNumber: project?.tkpNumber, description: form.elements.description.value }); return; }
     const quick = event.target.closest("[data-quick-add]"); if (quick) await openDirectoryModal(quick.dataset.quickAdd, null, (record) => { const name = { customers: "customerId", managers: "managerId", organizations: "organizationId" }[quick.dataset.quickAdd]; const select = form.elements[name]; select.insertAdjacentHTML("beforeend", `<option value="${record.id}">${escapeHtml(record.name)}</option>`); select.value = record.id; drawerDirty = true; });
     if (event.target.closest("[data-add-payment]")) {
       const payments = paymentStates.get(form) ?? [];
-      if (payments.length < MAX_PAYMENTS) payments.push({ id: crypto.randomUUID(), order: payments.length + 1, title: "", comment: "", plannedDate: "", inputMode: "PERCENT", percentBasisPoints: 0, amountMinor: 0 });
+      if (payments.length < MAX_PAYMENTS) payments.push({ id: createId(), order: payments.length + 1, title: "", comment: "", plannedDate: "", inputMode: "PERCENT", percentBasisPoints: 0, amountMinor: 0 });
       paymentStates.set(form, payments); drawerDirty = true; renderPayments(form);
     }
     const removePayment = event.target.closest("[data-remove-payment]");
@@ -984,10 +1074,10 @@ export async function initializeShell(controller = {}, options = {}) {
     projectWorkspace = loadProjectWorkspace();
   }
   if (reviewMode === "stage6") {
-    const headers = CSV_FIELDS.map((field) => field[1]); const valid = ["ТКП-2026-901", "Россия", "Иван Петров", "ООО Новый заказчик", "6600000901", "Анна", "+7 900 000-00-01", "new@example.test", "Переговоры", "Поставка испытательного стенда", "Инжиниринг", "ООО Тестовая организация", "70", "1", "01.08.2026", "02.08.2026", "", "15.09.2026", "15.10.2026", "15.11.2026", "RUB", "1", "100000", "20", "1", "Аванс", "", "20.09.2026", "PERCENT", "50", "61000"]; const payment = [...valid]; payment[24] = "2"; payment[25] = "Финальный платёж"; payment[27] = "20.11.2026"; payment[29] = "50"; const conflict = [...valid]; conflict[0] = "ТКП-2026-902"; conflict[3] = "ООО Конфликт"; conflict[4] = "6600000902"; const conflictSecond = [...conflict]; conflictSecond[9] = "Другое описание в повторной строке"; conflictSecond[24] = "2"; conflictSecond[25] = "Второй платёж"; const text = `\uFEFF${headers.join(";")}\r\n${valid.join(";")}\r\n${payment.join(";")}\r\n${conflict.join(";")}\r\n${conflictSecond.join(";")}`; const parsed = parseCsvText(text); dataExchangeState = { ...dataExchangeState, fileName: "пример-импорта-этап-6.csv", parsed, mapping: autoMapCsvHeaders(parsed.headers), analysis: null, importResult: null };
+    const headers = CSV_FIELDS.map((field) => field[1]); const valid = ["ТКП-2026-901", "Россия", "Иван Петров", "ООО Новый заказчик", "6600000901", "Анна", "+7 900 000-00-01", "new@example.test", "Переговоры", "Поставка испытательного стенда", "Инжиниринг", "ООО Тестовая организация", "70", "1", "01.08.2026", "02.08.2026", "", "15.09.2026", "15.10.2026", "15.11.2026", "RUB", "1", "", "", "100000", "20", "1", "Аванс", "", "20.09.2026", "PERCENT", "50", "61000"]; const payment = [...valid]; payment[26] = "2"; payment[27] = "Финальный платёж"; payment[29] = "20.11.2026"; payment[31] = "50"; const conflict = [...valid]; conflict[0] = "ТКП-2026-902"; conflict[3] = "ООО Конфликт"; conflict[4] = "6600000902"; const conflictSecond = [...conflict]; conflictSecond[9] = "Другое описание в повторной строке"; conflictSecond[26] = "2"; conflictSecond[27] = "Второй платёж"; const text = `\uFEFF${headers.join(";")}\r\n${valid.join(";")}\r\n${payment.join(";")}\r\n${conflict.join(";")}\r\n${conflictSecond.join(";")}`; const parsed = parseCsvText(text); dataExchangeState = { ...dataExchangeState, fileName: "пример-импорта-этап-6.csv", parsed, mapping: autoMapCsvHeaders(parsed.headers), analysis: null, importResult: null };
   }
   if (reviewMode === "stage7") { const preview = await actions.createBackupPayload(collectClientPreferences(), undefined, { markAsCurrent: true }); const invalid = startupParams.get("backup") === "invalid"; backupRestoreState = { fileName: invalid ? "повреждённая-копия.json" : "пример-резервной-копии.json", validation: invalid ? parseBackupJson("{повреждено") : parseBackupJson(JSON.stringify(preview)), safetyCopyDone: false }; }
-  document.querySelector("#primary-navigation").addEventListener("click", (event) => { const button = event.target.closest("[data-route]"); if (button) navigate(button.dataset.route); });
+  document.querySelector("#primary-navigation").addEventListener("click", (event) => { const button = event.target.closest("[data-route]"); if (button) { setMobileNavigation(false); navigate(button.dataset.route); } });
   document.querySelector("#page-content").addEventListener("click", handleContentClick);
   document.querySelector("#page-content").addEventListener("input", (event) => {
     if (event.target.matches("[data-timeline-filter='query']")) {

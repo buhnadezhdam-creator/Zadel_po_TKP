@@ -17,7 +17,7 @@
         document.documentElement.dataset.theme = savedTheme || systemTheme;
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=9.6" />
+    <link rel="stylesheet" href="./styles.css?v=10.4" />
   </head>
   <body>
     <div class="app-shell" id="app-shell">
@@ -101,8 +101,21 @@
         </div>
       </aside>
 
+      <button class="mobile-nav-backdrop" id="mobile-nav-backdrop" type="button" aria-label="Закрыть меню" tabindex="-1"></button>
+
       <div class="workspace">
         <header class="topbar">
+          <button
+            class="icon-button mobile-menu-toggle"
+            id="mobile-menu-toggle"
+            type="button"
+            aria-label="Открыть меню"
+            aria-controls="sidebar"
+            aria-expanded="false"
+          >
+            <i data-lucide="menu" aria-hidden="true"></i>
+            <span class="fallback-icon" aria-hidden="true">☰</span>
+          </button>
           <div class="topbar-context">
             <p class="eyebrow">Рабочее пространство</p>
             <h1 id="page-title">Обзор</h1>
@@ -175,6 +188,6 @@
       <div class="noscript-message">Для работы планировщика необходимо включить JavaScript.</div>
     </noscript>
 
-    <script type="module" src="./app.js?v=9.6"></script>
+    <script type="module" src="./app.js?v=10.4"></script>
   </body>
 </html>

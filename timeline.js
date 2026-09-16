@@ -1,4 +1,4 @@
-import { getMonthsInRange, isDateInRange } from "./calc.js?v=9.6";
+import { getMonthsInRange, isDateInRange } from "./calc.js?v=10.4";
 
 export const TIMELINE_EVENT_TYPES = Object.freeze({
   proposal: { label: "Отправка ТКП", short: "ТКП", field: "initialProposalSentDate", tone: "proposal" },

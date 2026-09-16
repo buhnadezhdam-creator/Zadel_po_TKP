@@ -1,10 +1,11 @@
-import { localIsoDate, parseFixed, roundDivideHalfUp } from "./calc.js?v=9.6";
+import { localIsoDate, parseFixed, roundDivideHalfUp } from "./calc.js?v=10.4";
 
 export const CALCULATOR_VAT_RATES = Object.freeze([0, 5, 7, 10, 22]);
 export const CALCULATOR_CURRENCIES = Object.freeze(["RUB", "USD", "EUR", "CNY"]);
 
 const PERCENT_SCALE = 10000;
 const RATE_SCALE = 10000;
+const MAX_RATE_LOOKBACK_DAYS = 14;
 const CURRENT_RATES_URL = "https://www.cbr-xml-daily.ru/daily_json.js";
 
 function safeMinor(value) {
@@ -168,6 +169,35 @@ function historicalRatesUrl(date) {
   return `https://www.cbr-xml-daily.ru/archive/${year}/${month}/${day}/daily_json.js`;
 }
 
+function shiftIsoDate(date, days) {
+  const [year, month, day] = String(date).split("-").map(Number);
+  const value = new Date(Date.UTC(year, month - 1, day));
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+function isIsoDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return false;
+  try {
+    return shiftIsoDate(value, 0) === value;
+  } catch {
+    return false;
+  }
+}
+
+function ratePayloadDate(payload, fallback) {
+  const matched = String(payload?.Date ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return matched ? `${matched[1]}-${matched[2]}-${matched[3]}` : fallback;
+}
+
+function sourceUrls(originUrl) {
+  return [
+    originUrl,
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(originUrl)}`,
+    `https://corsproxy.io/?url=${encodeURIComponent(originUrl)}`,
+  ];
+}
+
 function extractRate(payload, currency) {
   const record = payload?.Valute?.[currency];
   const value = Number(record?.Value);
@@ -178,33 +208,44 @@ function extractRate(payload, currency) {
 
 async function fetchRatePayload(url, fetchImpl) {
   const response = await fetchImpl(url, { cache: "no-store" });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(`HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
   return response.json();
 }
 
 export async function fetchCbrRate(currency, date = localIsoDate(), fetchImpl = fetch) {
-  if (currency === "RUB") return { rate: 1, rateTenThousandths: RATE_SCALE, date, source: "RUB" };
-  if (!CALCULATOR_CURRENCIES.includes(currency)) throw new Error("Поддерживаются RUB, USD, EUR и CNY");
+  if (!isIsoDate(date)) throw new Error("Укажите корректную дату курса");
   const current = localIsoDate();
-  const originUrl = date >= current ? CURRENT_RATES_URL : historicalRatesUrl(date);
-  const urls = date >= current
-    ? [originUrl]
-    : [
-      originUrl,
-      `https://api.allorigins.win/raw?url=${encodeURIComponent(originUrl)}`,
-      `https://corsproxy.io/?url=${encodeURIComponent(originUrl)}`,
-    ];
+  if (date > current) throw new Error("Официальный курс на будущую дату ещё не установлен");
+  if (currency === "RUB") return { rate: 1, rateTenThousandths: RATE_SCALE, date, requestedDate: date, effectiveDate: date, isFallback: false, source: "RUB" };
+  if (!CALCULATOR_CURRENCIES.includes(currency)) throw new Error("Поддерживаются RUB, USD, EUR и CNY");
   let lastError;
-  for (const url of urls) {
-    try {
-      const payload = await fetchRatePayload(url, fetchImpl);
-      const rate = extractRate(payload, currency);
-      return { rate, rateTenThousandths: Math.round(rate * RATE_SCALE), date, source: url };
-    } catch (error) {
-      lastError = error;
+
+  const attempts = date === current ? [CURRENT_RATES_URL] : [];
+  for (let offset = 0; offset <= MAX_RATE_LOOKBACK_DAYS; offset += 1) attempts.push(historicalRatesUrl(shiftIsoDate(date, -offset)));
+
+  const originAttempts = [...new Set(attempts)];
+  for (const useProxy of [false, true]) {
+    for (const originUrl of originAttempts) {
+      const candidateDate = originUrl === CURRENT_RATES_URL ? date : originUrl.match(/archive\/(\d{4})\/(\d{2})\/(\d{2})/)?.slice(1).join("-") ?? date;
+      const urls = useProxy ? sourceUrls(originUrl).slice(1) : [originUrl];
+      for (const url of urls) {
+        try {
+          const payload = await fetchRatePayload(url, fetchImpl);
+          const rate = extractRate(payload, currency);
+          const effectiveDate = ratePayloadDate(payload, candidateDate);
+          return { rate, rateTenThousandths: Math.round(rate * RATE_SCALE), date, requestedDate: date, effectiveDate, isFallback: effectiveDate !== date, source: url };
+        } catch (error) {
+          lastError = error;
+          if (error?.status === 404) break;
+        }
+      }
     }
   }
-  throw new Error(`Не удалось получить курс ЦБ за выбранную дату${lastError?.message ? `: ${lastError.message}` : ""}`);
+  throw new Error(`Не удалось получить действующий курс ЦБ на выбранную дату${lastError?.message ? `: ${lastError.message}` : ""}`);
 }
 
 export function runCalculatorDiagnostics() {
