@@ -1,4 +1,4 @@
-import { localIsoDate, parseFixed, roundDivideHalfUp } from "./calc.js?v=10.4";
+import { localIsoDate, parseFixed, roundDivideHalfUp } from "./calc.js?v=10.5";
 
 export const CALCULATOR_VAT_RATES = Object.freeze([0, 5, 7, 10, 22]);
 export const CALCULATOR_CURRENCIES = Object.freeze(["RUB", "USD", "EUR", "CNY"]);

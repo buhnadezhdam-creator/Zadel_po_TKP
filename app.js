@@ -37,9 +37,9 @@ import {
   setProjectArchived,
   updateProjectEventDate,
   vendorInfo as databaseVendorInfo,
-} from "./db.js?v=10.4";
-import { probeOptionalVendors, VENDOR_URLS } from "./import-export.js?v=10.4";
-import { runCalculatorDiagnostics } from "./calculator.js?v=10.4";
+} from "./db.js?v=10.5";
+import { probeOptionalVendors, VENDOR_URLS } from "./import-export.js?v=10.5";
+import { runCalculatorDiagnostics } from "./calculator.js?v=10.5";
 import {
   getTheme,
   hideLoadingScreen,
@@ -51,7 +51,7 @@ import {
   showBlockingError,
   showToast,
   uiVendorInfo,
-} from "./ui.js?v=10.4";
+} from "./ui.js?v=10.5";
 
 async function runStage8Diagnostics() {
   const startedAt = performance.now(); const summaryBefore = await getDatabaseSummary(); const suites = {};

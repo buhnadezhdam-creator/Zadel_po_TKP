@@ -3,7 +3,7 @@ import {
   calculateGrossMinor, convertToRubMinor, createId, normalizeName, normalizePayment,
   normalizeTaxId, parseFixed, paymentScheduleSummary,
   validateEmail,
-} from "./calc.js?v=10.4";
+} from "./calc.js?v=10.5";
 
 export const VENDOR_URLS = Object.freeze({
   chart: "https://cdn.jsdelivr.net/npm/chart.js@4.5.1/auto/+esm",
